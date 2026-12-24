@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
@@ -34,6 +34,7 @@ class BaseRuoli(Base):
         self.guild.get_member.side_effect = self.membri.get
         self.guild.fetch_member = AsyncMock(side_effect=errore(discord.NotFound, 404))
         self.cog_ruoli = self.nuovo_cog_ruoli("cand.json")
+        ru._ultimi_click.clear()
 
     def nuovo_cog_ruoli(self, nome):
         cog = ru.Ruoli(self.bot)
@@ -94,6 +95,17 @@ class TestPannello(BaseRuoli):
         self.assertIn("aggiornato", await self.invia())
         self.assertEqual(len(self.pannello.inviati), 1)
 
+    async def test_gerarchia_una_riga_per_ruolo(self):
+        await self.invia()
+        embed = self.pannello.inviati[0].embed
+        righe = [r for r in embed.description.split("\n") if "<@&" in r]
+        self.assertEqual(len(righe), 15)
+        for info, riga in zip(ru.RUOLI_INFO, righe):
+            self.assertEqual(riga, f"{info.emoji} <@&{config.RUOLI[info.chiave]}> — {info.compito}")
+            self.assertLessEqual(len(info.compito), 30)
+        self.assertEqual(self.pannello.inviati[0].view.raduni.label, "ottieni il ruolo membro")
+        self.assertIn("ottieni il ruolo membro", embed.fields[1].value)
+
     async def test_ruoli_mancanti_esclusi_e_segnalati(self):
         del self.ruoli_server[config.RUOLI["scopa"]]
         self.assertIn("Scopa", await self.invia())
@@ -122,12 +134,27 @@ class TestRuoloRaduni(BaseRuoli):
         m.remove_roles.assert_awaited_once()
         m.add_roles.assert_not_awaited()
 
+    async def test_cooldown_per_utente(self):
+        m, altro = self.membro(1), self.membro(2)
+        with patch.object(ru.time, "monotonic", return_value=100.0) as ora:
+            await self.premi(m)
+            ora.return_value = 100.9
+            # Ogni premi() usa una View nuova: il cooldown non deve azzerarsi
+            self.assertEqual(await self.premi(m), "⏳ Aspetta ancora 2.1s prima di ripremere.")
+            self.assertIn("✅", await self.premi(altro))
+            ora.return_value = 102.99
+            self.assertIn("0.1s", await self.premi(m))
+            self.assertEqual(m.add_roles.await_count, 1)
+            ora.return_value = 103.0
+            await self.premi(m)
+        self.assertEqual(m.add_roles.await_count, 2)
+
     async def test_errori_segnalati_nel_log(self):
         m = self.membro(1)
         m.add_roles.side_effect = errore(discord.Forbidden, 403)
         self.assertIn("❌", await self.premi(m))
         del self.ruoli_server[config.RUOLO_PARTECIPANTI_RADUNI]
-        self.assertIn("❌", await self.premi(m))
+        self.assertIn("❌", await self.premi(self.membro(2)))
         self.assertEqual(len(self.log.inviati), 2)
 
 

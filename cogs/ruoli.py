@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
+import time
 from typing import Any, NamedTuple
 
 import discord
@@ -26,6 +28,8 @@ from utils import (
 log = logging.getLogger("mohamed.ruoli")
 
 LIMITE_CANDIDATURE = 500  # messaggi del canale staff controllati dopo un riavvio
+ETICHETTA_RADUNI = "ottieni il ruolo membro"
+COOLDOWN_RADUNI = 3.0  # secondi tra due clic dello stesso utente
 ERRORE_GENERICO = "❌ Si è verificato un errore: riprova tra poco."
 ERRORE_GERARCHIA = (
     "Il bot deve avere il permesso *Gestisci ruoli* e il suo ruolo deve stare sopra quello da assegnare."
@@ -36,27 +40,42 @@ class InfoRuolo(NamedTuple):
     chiave: str  # chiave in config.RUOLI
     emoji: str
     nome: str
-    compito: str
+    compito: str  # massimo 30 caratteri: nel pannello ogni ruolo deve stare su una riga
 
 
 RUOLI_INFO = (
-    InfoRuolo("presidente", "👑", "Presidente", "Guida il club e prende le decisioni finali."),
-    InfoRuolo("vicepresidente", "🎖️", "Vicepresidente", "Affianca il Presidente e lo sostituisce quando assente."),
-    InfoRuolo("direttore_evento", "🎬", "Direttore Evento", "Organizza i raduni: date, temi e programma."),
-    InfoRuolo("sergeant_at_arms", "🛡️", "Sergeant at Arms", "Fa rispettare le regole e mantiene l'ordine."),
-    InfoRuolo("road_captain", "🧭", "Road Captain", "Pianifica i percorsi e guida le uscite."),
-    InfoRuolo("capo_colonna", "🚩", "Capo Colonna", "Apre la colonna e detta il ritmo del gruppo."),
-    InfoRuolo("scopa", "🧹", "Scopa", "Chiude la colonna e si assicura che nessuno resti indietro."),
-    InfoRuolo("staffetta", "🚦", "Staffetta", "Blocca gli incroci e mette in sicurezza il passaggio."),
-    InfoRuolo("primo_soccorso", "🩹", "Primo Soccorso", "Interviene in caso di cadute e incidenti."),
-    InfoRuolo("meccanico", "🔧", "Meccanico", "Aiuta con guasti e configurazioni delle moto."),
-    InfoRuolo("tesoriere", "💰", "Tesoriere", "Gestisce la cassa premi e le ricompense."),
-    InfoRuolo("segreteria", "📒", "Segreteria", "Gestisce iscrizioni, liste e comunicazioni."),
-    InfoRuolo("parcheggio", "🅿️", "Parcheggio", "Organizza la disposizione delle moto al ritrovo."),
-    InfoRuolo("ristoro", "🍔", "Ristoro", "Gestisce le soste e le aree ristoro del raduno."),
-    InfoRuolo("fotografo", "📸", "Fotografo", "Scatta foto e clip dei raduni per i social."),
+    InfoRuolo("presidente", "👑", "Presidente", "Guida il club."),
+    InfoRuolo("vicepresidente", "🎖️", "Vicepresidente", "Sostituisce il Presidente."),
+    InfoRuolo("direttore_evento", "🎬", "Direttore Evento", "Organizza i raduni."),
+    InfoRuolo("sergeant_at_arms", "🛡️", "Sergeant at Arms", "Fa rispettare le regole."),
+    InfoRuolo("road_captain", "🧭", "Road Captain", "Pianifica i percorsi."),
+    InfoRuolo("capo_colonna", "🚩", "Capo Colonna", "Apre il gruppo."),
+    InfoRuolo("scopa", "🧹", "Scopa", "Chiude il gruppo."),
+    InfoRuolo("staffetta", "🚦", "Staffetta", "Blocca gli incroci."),
+    InfoRuolo("primo_soccorso", "🩹", "Primo Soccorso", "Aiuta dopo le cadute."),
+    InfoRuolo("meccanico", "🔧", "Meccanico", "Ripara le moto."),
+    InfoRuolo("tesoriere", "💰", "Tesoriere", "Gestisce la cassa premi."),
+    InfoRuolo("segreteria", "📒", "Segreteria", "Gestisce le iscrizioni."),
+    InfoRuolo("parcheggio", "🅿️", "Parcheggio", "Sistema le moto al ritrovo."),
+    InfoRuolo("ristoro", "🍔", "Ristoro", "Gestisce le soste."),
+    InfoRuolo("fotografo", "📸", "Fotografo", "Scatta foto e clip."),
 )
 PER_CHIAVE = {r.chiave: r for r in RUOLI_INFO}
+
+
+# Ultimo clic valido per utente. Sta qui e non nella View, che viene ricreata a ogni modifica del pannello.
+_ultimi_click: dict[int, float] = {}
+
+
+def _attesa_cooldown(utente_id: int) -> float:
+    """Secondi da aspettare, oppure 0 se il clic è valido (e allora lo registra)."""
+    adesso = time.monotonic()
+    for uid in [u for u, quando in _ultimi_click.items() if adesso - quando >= COOLDOWN_RADUNI]:
+        del _ultimi_click[uid]
+    if utente_id in _ultimi_click:
+        return COOLDOWN_RADUNI - (adesso - _ultimi_click[utente_id])
+    _ultimi_click[utente_id] = adesso
+    return 0.0
 
 
 def _etichetta(chiave: str) -> str:
@@ -118,9 +137,15 @@ class PannelloRuoliView(discord.ui.View):
         return await nel_server_autorizzato(interaction)
 
     @discord.ui.button(
-        label="Partecipa ai Raduni", emoji="🏍️", style=discord.ButtonStyle.success, custom_id="mprs_ruolo_raduni_toggle"
+        label=ETICHETTA_RADUNI, emoji="🏍️", style=discord.ButtonStyle.success, custom_id="mprs_ruolo_raduni_toggle"
     )
     async def raduni(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        attesa = _attesa_cooldown(interaction.user.id)
+        if attesa > 0:
+            # Arrotonda per eccesso al decimo: mai "0.0s"
+            secondi = math.ceil(round(attesa * 10, 6)) / 10
+            await rispondi(interaction, f"⏳ Aspetta ancora {secondi:.1f}s prima di ripremere.")
+            return
         await interaction.response.defer(ephemeral=True, thinking=True)
         membro, client = interaction.user, interaction.client
         ruolo = interaction.guild.get_role(config.RUOLO_PARTECIPANTI_RADUNI)
@@ -252,7 +277,7 @@ class Ruoli(commands.Cog):
         righe = [f"{r.emoji} <@&{config.RUOLI[r.chiave]}> — {r.compito}" for r in presenti]
         embed = embed_base(
             "🏍️ Gerarchia e ruoli del club",
-            f"Ecco i ruoli di **{guild.name}**, dal più alto al più basso, con i relativi compiti.\n\n"
+            f"Ecco i ruoli di **{guild.name}**, dal più alto al più basso.\n\n"
             + "\n".join(righe),
         )
         embed.add_field(
@@ -263,7 +288,7 @@ class Ruoli(commands.Cog):
         embed.add_field(
             name="🏁 Vuoi partecipare ai raduni?",
             value=(
-                f"Premi **🏍️ Partecipa ai Raduni** per avere subito <@&{config.RUOLO_PARTECIPANTI_RADUNI}>, "
+                f"Premi **🏍️ {ETICHETTA_RADUNI}** per avere subito <@&{config.RUOLO_PARTECIPANTI_RADUNI}>, "
                 "senza candidatura. Premi di nuovo per toglierlo."
             ),
             inline=False,
