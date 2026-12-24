@@ -399,6 +399,55 @@ class TestCanaliMoto(Base):
             self.assertTrue(all(len(f.value) <= 1024 for f in embed.fields))
 
 
+class TestServerAutorizzato(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.assertEqual(config.GUILD_CONSENTITO_ID, 1581800652072296574)
+        self.assertEqual(config.GUILD_ID, config.GUILD_CONSENTITO_ID)
+        self.bot = main.MohamedBot()
+        self.log = CanaleFinto(config.CH_LOG)
+        self.bot.get_channel = MagicMock(return_value=self.log)
+        self.ok, self.altro, self.terzo = (self.guild(g) for g in (config.GUILD_CONSENTITO_ID, 1, 2))
+
+    async def asyncTearDown(self):
+        await self.bot.close()
+
+    @staticmethod
+    def guild(gid):
+        g = MagicMock(id=gid, owner_id=5, member_count=3, leave=AsyncMock())
+        g.name = f"Server {gid}"
+        return g
+
+    async def test_avvio_esce_dagli_altri_anche_se_uno_fallisce(self):
+        self.altro.leave.side_effect = errore(discord.Forbidden, 403)
+        with patch.object(main.MohamedBot, "guilds", [self.altro, self.ok, self.terzo]):
+            await self.bot.on_ready()
+        self.ok.leave.assert_not_awaited()
+        self.altro.leave.assert_awaited_once()
+        self.terzo.leave.assert_awaited_once()
+        self.assertIn("fallit", str(self.log.inviati[0].embed.to_dict()))
+        self.assertIn("Server 2", str(self.log.inviati[1].embed.to_dict()))
+
+    async def test_ingresso(self):
+        await self.bot.on_guild_join(self.ok)
+        self.ok.leave.assert_not_awaited()
+        self.bot.get_channel.return_value = None  # canale log non disponibile: esce comunque
+        await self.bot.on_guild_join(self.altro)
+        self.altro.leave.assert_awaited_once()
+
+    async def test_comandi_e_pulsanti_solo_nel_server(self):
+        for controllo in (self.bot.tree.interaction_check, sr.SondaggioRadunoView().interaction_check):
+            for gid, atteso in ((config.GUILD_CONSENTITO_ID, True), (1, False), (None, False)):
+                with self.subTest(gid=gid):
+                    i = MagicMock(guild_id=gid)
+                    i.response.is_done.return_value = False
+                    i.response.send_message = AsyncMock()
+                    self.assertIs(await controllo(i), atteso)
+                    if atteso:
+                        i.response.send_message.assert_not_awaited()
+                    else:
+                        self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
+
+
 class TestAvvio(unittest.IsolatedAsyncioTestCase):
     async def test_setup_hook(self):
         bot = main.MohamedBot()

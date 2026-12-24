@@ -2,6 +2,8 @@
 
 Bot Discord che decide i raduni con un sondaggio di 24 ore.
 
+Funziona solo nel server `GUILD_CONSENTITO_ID` di `config.py`: esce da solo da tutti gli altri e lo segnala nel canale log.
+
 ## Comandi
 
 Li può usare chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO` e chi è amministratore del server.

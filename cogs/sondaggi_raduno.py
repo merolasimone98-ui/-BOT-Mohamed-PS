@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
-from utils import JsonStore, embed_base, rispondi, ruolo_o_admin
+from utils import JsonStore, embed_base, nel_server_autorizzato, rispondi, ruolo_o_admin
 
 log = logging.getLogger("mohamed.sondaggi")
 
@@ -115,6 +115,10 @@ class SondaggioRadunoView(discord.ui.View):
 
     def __init__(self) -> None:
         super().__init__(timeout=None)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        # Il check del CommandTree non copre i pulsanti.
+        return await nel_server_autorizzato(interaction)
 
     @staticmethod
     async def _vota(interaction: discord.Interaction, scelta: str) -> None:

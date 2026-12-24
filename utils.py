@@ -94,3 +94,14 @@ async def rispondi(interaction: discord.Interaction, content: str) -> None:
         await interaction.followup.send(content, ephemeral=True)
     else:
         await interaction.response.send_message(content, ephemeral=True)
+
+
+async def nel_server_autorizzato(interaction: discord.Interaction) -> bool:
+    """Check globale per comandi e pulsanti: blocca gli altri server e i messaggi privati."""
+    if interaction.guild_id == config.GUILD_CONSENTITO_ID:
+        return True
+    try:
+        await rispondi(interaction, "⛔ Questo bot funziona solo nel suo server.")
+    except discord.HTTPException:
+        pass
+    return False

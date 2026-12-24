@@ -2,8 +2,9 @@
 
 NOME_BOT = "Mohamed Peto Scorreggia"
 
-# Unico server in cui i comandi funzionano
-GUILD_ID = 1581800652072296574
+# Unico server in cui il bot può stare: esce in automatico da tutti gli altri
+GUILD_CONSENTITO_ID = 1581800652072296574
+GUILD_ID = GUILD_CONSENTITO_ID  # alias usato dal resto del codice
 
 # CANALI
 CH_SONDAGGI = 1581812445620601032

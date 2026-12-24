@@ -13,7 +13,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 import config
-from utils import rispondi
+from utils import embed_base, nel_server_autorizzato, rispondi
 
 load_dotenv()
 
@@ -27,13 +27,10 @@ COGS = ("cogs.sondaggi_raduno", "cogs.canali_moto")
 
 
 class AlberoComandi(app_commands.CommandTree):
-    """I comandi funzionano solo nel server configurato."""
+    """I comandi funzionano solo nel server autorizzato."""
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.guild_id == config.GUILD_ID:
-            return True
-        await rispondi(interaction, "⛔ Questo bot funziona solo nel suo server.")
-        return False
+        return await nel_server_autorizzato(interaction)
 
     async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
         if isinstance(error, app_commands.CheckFailure):
@@ -78,6 +75,35 @@ class MohamedBot(commands.Bot):
 
     async def on_ready(self) -> None:
         log.info("Connesso come %s", self.user)
+        for guild in list(self.guilds):
+            if guild.id != config.GUILD_CONSENTITO_ID:
+                await self.esci_da_server(guild, "presente all'avvio")
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        if guild.id != config.GUILD_CONSENTITO_ID:
+            await self.esci_da_server(guild, "aggiunto a un server non autorizzato")
+
+    async def esci_da_server(self, guild: discord.Guild, motivo: str) -> None:
+        """Abbandona un server non autorizzato e lo segnala nei log."""
+        try:
+            await guild.leave()
+            esito = "✅ Uscita completata"
+        except discord.HTTPException as exc:  # include discord.Forbidden
+            esito = f"❌ Uscita fallita: {exc}"
+        log.warning("Server non autorizzato %s (%s), %s: %s", guild.name, guild.id, motivo, esito)
+
+        canale = self.get_channel(config.CH_LOG)
+        if not isinstance(canale, discord.abc.Messageable):
+            return
+        embed = embed_base("🚫 Server non autorizzato", f"Motivo: {motivo}.", config.COLORE_ERRORE)
+        embed.add_field(name="Server", value=f"{guild.name} (`{guild.id}`)", inline=False)
+        embed.add_field(name="Proprietario", value=f"`{guild.owner_id}`")
+        embed.add_field(name="Membri", value=str(guild.member_count or "?"))
+        embed.add_field(name="Esito", value=esito[:1024], inline=False)
+        try:
+            await canale.send(embed=embed)
+        except discord.HTTPException as exc:
+            log.warning("Avviso non inviato nel canale log: %s", exc)
 
 
 # ---------------------------------------------------------------- web server (Render)
