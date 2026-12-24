@@ -31,7 +31,7 @@ Per i dati: JSON locale più copia nel canale log (scelto), perché il disco di 
 
 ## Dati
 
-`data/sondaggi_raduno.json`: `{"attivi": {"<message_id>": {...}}, "revisione": N}`, protetto da `asyncio.Lock` ed escluso da Git (il repo è pubblico e contiene ID utente).
+`data/sondaggi_raduno.json`: `{"attivi": {"<message_id>": {...}}, "recenti": {...}, "revisione": N}`, protetto da `asyncio.Lock` ed escluso da Git (il repo è pubblico e contiene ID utente). `recenti` conserva gli ultimi 10 sondaggi chiusi, consultabili con `/lista-membri-sondaggi`.
 
 La copia è un allegato JSON in un messaggio di `CH_LOG`, modificato a ogni cambiamento e fissato se il bot ne ha il permesso. All'avvio vince la versione con `revisione` più alta. Finché il recupero non è riuscito, comando e voti rispondono "riprova tra poco", così la copia buona non viene sovrascritta.
 

@@ -24,6 +24,7 @@ CH_COORD_STAFF = 1581812865793531941  # qui arrivano le candidature
 # RUOLI richiesti dai singoli comandi (gli amministratori possono sempre)
 RUOLO_SONDAGGIO_RADUNO = 1585673423441363126  # /sondaggio-raduno
 RUOLO_INVIA_EMBED_MOTO = 1585678881279582378  # /invia-embed-moto
+RUOLO_LISTA_MEMBRI_SONDAGGI = 1585802428333297888  # /lista-membri-sondaggi
 
 # Ruolo libero per chi vuole partecipare ai raduni (pulsante nel pannello ruoli)
 RUOLO_PARTECIPANTI_RADUNI = 1585677023601365002
@@ -60,6 +61,7 @@ RUOLI_TUTTO_STAFF = list(RUOLI.values())
 DURATA_SONDAGGIO = 24 * 60 * 60  # secondi
 INTERVALLO_CONTROLLO = 30  # secondi
 INTERVALLO_ULTIMO_MINUTO = 10  # secondi, quando un sondaggio sta per scadere
+SONDAGGI_RECENTI = 10  # sondaggi chiusi conservati per /lista-membri-sondaggi
 
 # ASPETTO
 COLORE_PRINCIPALE = 0xE67E22

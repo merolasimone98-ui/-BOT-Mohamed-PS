@@ -14,12 +14,13 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
-from utils import JsonStore, embed_base, nel_server_autorizzato, rispondi, ruolo_o_admin
+from utils import JsonStore, embed_base, ha_ruolo_o_admin, nel_server_autorizzato, rispondi, ruolo_o_admin
 
 log = logging.getLogger("mohamed.sondaggi")
 
 # "revisione" cresce a ogni modifica: all'avvio vince la copia (locale o backup) più recente.
-STATO_INIZIALE: dict[str, Any] = {"attivi": {}, "revisione": 0}
+# "recenti" conserva gli ultimi sondaggi chiusi, per /lista-membri-sondaggi.
+STATO_INIZIALE: dict[str, Any] = {"attivi": {}, "recenti": {}, "revisione": 0}
 FILE_BACKUP = "sondaggi_raduno_backup.json"
 TESTO_BACKUP = "🗄️ **Backup sondaggi raduno** — aggiornato dal bot, non eliminare questo messaggio."
 MSG_AVVIO = "⏳ Il bot sta recuperando i sondaggi salvati: riprova tra poco."
@@ -105,6 +106,34 @@ def embed_annuncio(s: dict[str, Any]) -> discord.Embed:
         inline=False,
     )
     embed.add_field(name="🙋 Proposto da", value=f"<@{s['autore_id']}>", inline=False)
+    return embed
+
+
+def _blocchi_votanti(votanti: list[str]) -> list[str]:
+    """Elenco numerato diviso in blocchi da 1024 caratteri (limite di un campo), massimo 3."""
+    blocchi = [""]
+    for n, uid in enumerate(votanti, 1):
+        riga = f"{n}. <@{uid}>"
+        # 40 caratteri di margine per la riga finale "…e altri N"
+        if len(blocchi[-1]) + len(riga) + 1 > (984 if len(blocchi) < 3 else 500):
+            if len(blocchi) == 3:
+                blocchi[-1] += f"\n…e altri {len(votanti) - n + 1}"
+                break
+            blocchi.append("")
+        blocchi[-1] += ("\n" if blocchi[-1] else "") + riga
+    return blocchi
+
+
+def embed_votanti(s: dict[str, Any]) -> discord.Embed:
+    aperto = time.time() < s["end_timestamp"]
+    stato = f"🟢 Aperto, si chiude {tempo_rimanente(s['end_timestamp'])}." if aperto else "🔒 Chiuso."
+    embed = embed_base("🗳️ Chi ha votato", f"{stato} Proposto da <@{s['autore_id']}>.", config.COLORE_INFO)
+    _dettagli(embed, s)
+    for scelta, nome in (("si", "ci sarò 😀"), ("no", "non ci sarò ☹️")):
+        votanti = [uid for uid, voto in s["voti"].items() if voto == scelta]
+        for i, blocco in enumerate(_blocchi_votanti(votanti)):
+            titolo = f"{nome} ({len(votanti)})" if i == 0 else f"{nome} (continua)"
+            embed.add_field(name=titolo, value=blocco or "Nessuno", inline=False)
     return embed
 
 
@@ -251,6 +280,53 @@ class SondaggiRaduno(commands.Cog):
         )
         await self.backup()
 
+    def _consultabili(self) -> dict[str, dict[str, Any]]:
+        """Sondaggi attivi e recenti, dal più nuovo (gli ID di Discord crescono nel tempo)."""
+        dati = self.store.read()
+        tutti = {**dati["recenti"], **dati["attivi"]}
+        return dict(sorted(tutti.items(), key=lambda voce: int(voce[0]), reverse=True))
+
+    @app_commands.command(
+        name="lista-membri-sondaggi", description="Mostra chi ha votato ci sarò o non ci sarò in un sondaggio"
+    )
+    @app_commands.describe(sondaggio_id="Sondaggio da consultare (se vuoto, l'ultimo)")
+    @app_commands.guild_only()
+    @ruolo_o_admin([config.RUOLO_LISTA_MEMBRI_SONDAGGI], "❌ Non hai il permesso di vedere chi ha votato.")
+    async def lista_membri_sondaggi(self, interaction: discord.Interaction, sondaggio_id: str | None = None) -> None:
+        if not self.pronto:
+            await rispondi(interaction, MSG_AVVIO)
+            return
+        async with self.store.lock:
+            sondaggi = self._consultabili()
+        if not sondaggi:
+            await rispondi(interaction, "ℹ️ Non ci sono sondaggi da consultare.")
+            return
+        sondaggio = sondaggi.get(sondaggio_id.strip()) if sondaggio_id else next(iter(sondaggi.values()))
+        if sondaggio is None:
+            await rispondi(interaction, "❌ Sondaggio non trovato: scegline uno dai suggerimenti del comando.")
+            return
+        if not sondaggio["voti"]:
+            await rispondi(
+                interaction, f"ℹ️ Il sondaggio per **{sondaggio['giorno']}** alle **{sondaggio['ora']}** non ha nessun voto."
+            )
+            return
+        await interaction.response.send_message(embed=embed_votanti(sondaggio), ephemeral=True)
+
+    @lista_membri_sondaggi.autocomplete("sondaggio_id")
+    async def autocomplete_sondaggi(
+        self, interaction: discord.Interaction, testo: str
+    ) -> list[app_commands.Choice[str]]:
+        # Discord chiede i suggerimenti senza passare dal controllo del ruolo del comando.
+        if not self.pronto or not ha_ruolo_o_admin(interaction.user, [config.RUOLO_LISTA_MEMBRI_SONDAGGI]):
+            return []
+        scelte = []
+        for poll_id, s in self._consultabili().items():
+            icona = "🟢" if time.time() < s["end_timestamp"] else "🔒"
+            nome = f"{icona} {s['giorno']}, {s['ora']} · {s['luogo']}"
+            if testo.casefold() in nome.casefold() or testo == poll_id:
+                scelte.append(app_commands.Choice(name=nome if len(nome) <= 100 else nome[:99] + "…", value=poll_id))
+        return scelte[:25]
+
     # ------------------------------------------------------------ voto
 
     async def vota(self, interaction: discord.Interaction, scelta: str) -> None:
@@ -369,7 +445,11 @@ class SondaggiRaduno(commands.Cog):
 
         async with self.store.lock:
             dati = self.store.read()
-            dati["attivi"].pop(poll_id, None)
+            chiuso = dati["attivi"].pop(poll_id)
+            chiuso.pop("passi_fatti", None)
+            dati["recenti"][poll_id] = chiuso
+            for vecchio in sorted(dati["recenti"], key=int)[: -config.SONDAGGI_RECENTI]:
+                del dati["recenti"][vecchio]
             self._salva(dati)
         self._mostrati.pop(poll_id, None)
         log.info("Sondaggio %s chiuso: %d a %d", poll_id, si, no)
@@ -413,13 +493,14 @@ class SondaggiRaduno(commands.Cog):
                 copia = json.loads(grezzo)
                 revisione = int(copia["revisione"])
                 attivi = dict(copia["attivi"])
+                recenti = dict(copia.get("recenti", {}))  # assente nei backup più vecchi
             except (ValueError, KeyError, TypeError) as exc:
                 log.error("Backup illeggibile, uso il file locale: %s", exc)
             else:
                 self._revisione_backup = revisione
                 async with self.store.lock:
                     if revisione > self.store.read()["revisione"]:
-                        self.store.write({"attivi": attivi, "revisione": revisione})
+                        self.store.write({"attivi": attivi, "recenti": recenti, "revisione": revisione})
                         log.info("Recuperati %d sondaggi dal backup", len(attivi))
         self.pronto = True
 

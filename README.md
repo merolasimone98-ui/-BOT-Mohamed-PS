@@ -14,6 +14,8 @@ Gli amministratori del server possono usarli tutti.
 
 `/sondaggio-raduno giorno ora luogo` (ruolo `RUOLO_SONDAGGIO_RADUNO`) pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
 
+`/lista-membri-sondaggi [sondaggio_id]` (ruolo `RUOLO_LISTA_MEMBRI_SONDAGGI`) mostra in privato chi ha votato "ci sarò" e chi "non ci sarò". Senza parametro usa l'ultimo sondaggio. Oltre a quelli aperti, si possono consultare gli ultimi 10 chiusi.
+
 ## Preparazione su Discord
 
 1. Crea un'applicazione nel [Developer Portal](https://discord.com/developers/applications). Non servono intent privilegiati.

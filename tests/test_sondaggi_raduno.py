@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -297,6 +298,94 @@ class TestBackup(Base):
         self.assertEqual(dati["attivi"][str(mid)]["voti"], {"1": "si"})
 
 
+class TestListaMembri(Base):
+    async def lista(self, sondaggio_id=None):
+        i = self.interazione()
+        await self.cog.lista_membri_sondaggi.callback(self.cog, i, sondaggio_id)
+        kw = i.response.send_message.await_args
+        self.assertTrue(kw.kwargs["ephemeral"])
+        return kw.kwargs.get("embed") or kw.args[0]
+
+    async def chiudi(self, mid):
+        self.scadi(mid)
+        await self.cog.controlla()
+
+    async def test_elenchi_separati_e_voto_cambiato(self):
+        mid = await self.crea_id()
+        for uid, v in ((11, "si"), (22, "no"), (33, "si"), (22, "si"), (11, "no")):
+            await self.vota(uid, v, mid)
+        campi = {f.name: f.value for f in (await self.lista()).fields}
+        si = next(v for k, v in campi.items() if k.startswith("ci sarò 😀 (2)"))
+        no = next(v for k, v in campi.items() if k.startswith("non ci sarò ☹️ (1)"))
+        self.assertEqual(si, "1. <@22>\n2. <@33>")
+        self.assertEqual(no, "1. <@11>")
+
+    async def test_avvisi(self):
+        self.assertIn("Non ci sono sondaggi", await self.lista())
+        mid = await self.crea_id()
+        self.assertIn("nessun voto", await self.lista())
+        self.assertIn("non trovato", await self.lista("abc"))
+        self.cog.pronto = False
+        self.assertIn("poco", await self.lista(str(mid)))
+
+    async def test_sondaggio_chiuso_resta_consultabile_dopo_riavvio(self):
+        mid = await self.crea_id()
+        await self.vota(11, "si", mid)
+        await self.chiudi(mid)
+        self.cog = self.nuovo_cog("vuoto.json")
+        await self.cog.controlla()
+        embed = await self.lista()
+        self.assertIn("<@11>", str(embed.to_dict()))
+        self.assertIn("Chiuso", embed.description)
+
+    async def test_ultimo_per_default_e_scelta_esplicita(self):
+        primo = await self.crea_id()
+        await self.vota(11, "si", primo)
+        await self.crea(giorno="Domenica")
+        secondo = self.sondaggi.inviati[-1].id
+        await self.vota(22, "si", secondo)
+        self.assertIn("<@22>", str((await self.lista()).to_dict()))
+        self.assertIn("<@11>", str((await self.lista(str(primo))).to_dict()))
+
+    async def test_conserva_solo_gli_ultimi(self):
+        ids = []
+        for n in range(config.SONDAGGI_RECENTI + 2):
+            await self.crea(giorno=f"Giorno {n}")
+            ids.append(self.sondaggi.inviati[-1].id)
+            await self.chiudi(ids[-1])
+        self.assertEqual(set(self.cog.store.read()["recenti"]), {str(i) for i in ids[2:]})
+
+    async def test_liste_enormi_entro_i_limiti(self):
+        mid = await self.crea_id()
+        dati = self.cog.store.read()
+        s = dati["attivi"][str(mid)]
+        s.update(giorno="g" * 100, ora="o" * 50, luogo="l" * 200)
+        s["voti"] = {str(10**19 + n): ("si" if n % 2 else "no") for n in range(2000)}
+        self.cog.store.write(dati)
+        embed = await self.lista()
+        self.assertLessEqual(len(embed), 6000)
+        self.assertLessEqual(len(embed.fields), 25)
+        self.assertTrue(all(len(f.value) <= 1024 for f in embed.fields))
+        testo = str(embed.to_dict())
+        self.assertIn("(1000)", testo)
+        mostrati = testo.count("<@1")
+        nascosti = sum(int(x) for x in re.findall(r"…e altri (\d+)", testo))
+        self.assertEqual(mostrati + nascosti, 2000 + 1)  # +1: l'autore del sondaggio, <@1>
+
+    async def test_autocomplete(self):
+        await self.crea()
+        await self.crea(giorno="Domenica", luogo="x" * 200)
+        i = self.interazione()
+        i.user = MagicMock(spec=discord.Member, guild_permissions=discord.Permissions.none())
+        i.user.roles = [SimpleNamespace(id=config.RUOLO_LISTA_MEMBRI_SONDAGGI)]
+        scelte = await self.cog.autocomplete_sondaggi(i, "")
+        self.assertEqual([c.value for c in scelte], [str(m.id) for m in reversed(self.sondaggi.inviati)])
+        self.assertTrue(all(len(c.name) <= 100 for c in scelte))
+        self.assertEqual(len(await self.cog.autocomplete_sondaggi(i, "sabato")), 1)
+        i.user.roles = []  # senza ruolo non deve vedere nulla nemmeno nei suggerimenti
+        self.assertEqual(await self.cog.autocomplete_sondaggi(i, ""), [])
+
+
 class TestPermessi(unittest.IsolatedAsyncioTestCase):
     async def test_ruolo_o_amministratore(self):
         def utente(ruolo, admin):
@@ -309,6 +398,7 @@ class TestPermessi(unittest.IsolatedAsyncioTestCase):
         for comando, ruolo, altro, testo in (
             (sr.SondaggiRaduno.sondaggio_raduno, sondaggi, moto, "creare un sondaggio raduno"),
             (cm.CanaliMoto.invia_embed_moto, moto, sondaggi, "Embed dei canali moto"),
+            (sr.SondaggiRaduno.lista_membri_sondaggi, 1585802428333297888, sondaggi, "chi ha votato"),
         ):
             controllo = comando.checks[-1]
             self.assertTrue(await controllo(utente(ruolo, False)))
@@ -474,7 +564,7 @@ class TestAvvio(unittest.IsolatedAsyncioTestCase):
             {type(v).__name__ for v in bot.persistent_views}, {"SondaggioRadunoView", "PannelloRuoliView"}
         )
         comandi = bot.tree.get_commands(guild=discord.Object(id=config.GUILD_ID))
-        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto", "pannello_ruoli"})
+        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto", "pannello_ruoli", "lista-membri-sondaggi"})
         await bot.close()
 
     async def test_web_server(self):
