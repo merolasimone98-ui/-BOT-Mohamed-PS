@@ -10,11 +10,9 @@ Gli amministratori del server possono usarli tutti.
 
 `/pannello_ruoli` (alto staff) pubblica o aggiorna il pannello nel canale ruoli: un menu per candidarsi ai ruoli del club e un pulsante per prendere o togliere il ruolo raduni. Le candidature arrivano nel canale di coordinamento staff, dove l'alto staff le approva o rifiuta.
 
-I due comandi seguenti sono per chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO`.
+`/invia-embed-moto` (ruolo `RUOLO_INVIA_EMBED_MOTO`) pubblica le schede fisse in "le vostre moto" e "officina-e-assetto". Se ci sono già, le aggiorna.
 
-`/invia-embed-moto` pubblica le schede fisse in "le vostre moto" e "officina-e-assetto". Se ci sono già, le aggiorna.
-
-`/sondaggio-raduno giorno ora luogo` pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
+`/sondaggio-raduno giorno ora luogo` (ruolo `RUOLO_SONDAGGIO_RADUNO`) pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
 
 ## Preparazione su Discord
 

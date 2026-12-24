@@ -15,8 +15,9 @@ CH_OFFICINA_ASSETTO = 1581812343606616074
 CH_PANNELLO_RUOLI = 1581811735181009017
 CH_COORD_STAFF = 1581812865793531941  # qui arrivano le candidature
 
-# RUOLO che può usare /sondaggio-raduno e /invia-embed-moto (gli amministratori possono sempre)
-RUOLO_SONDAGGIO_RADUNO = 1585673423441363126
+# RUOLI richiesti dai singoli comandi (gli amministratori possono sempre)
+RUOLO_SONDAGGIO_RADUNO = 1585673423441363126  # /sondaggio-raduno
+RUOLO_INVIA_EMBED_MOTO = 1585678881279582378  # /invia-embed-moto
 
 # Ruolo libero per chi vuole partecipare ai raduni (pulsante nel pannello ruoli)
 RUOLO_PARTECIPANTI_RADUNI = 1585677023601365002

@@ -305,16 +305,16 @@ class TestPermessi(unittest.IsolatedAsyncioTestCase):
             u.guild_permissions = discord.Permissions(administrator=admin)
             return MagicMock(user=u)
 
-        self.assertEqual(config.RUOLO_SONDAGGIO_RADUNO, 1585673423441363126)
-        for comando, testo in (
-            (sr.SondaggiRaduno.sondaggio_raduno, "creare un sondaggio raduno"),
-            (cm.CanaliMoto.invia_embed_moto, "Non hai il permesso"),
+        sondaggi, moto = 1585673423441363126, 1585678881279582378
+        for comando, ruolo, altro, testo in (
+            (sr.SondaggiRaduno.sondaggio_raduno, sondaggi, moto, "creare un sondaggio raduno"),
+            (cm.CanaliMoto.invia_embed_moto, moto, sondaggi, "Embed dei canali moto"),
         ):
             controllo = comando.checks[-1]
-            self.assertTrue(await controllo(utente(config.RUOLO_SONDAGGIO_RADUNO, False)))
+            self.assertTrue(await controllo(utente(ruolo, False)))
             self.assertTrue(await controllo(utente(1, True)))
             with self.assertRaisesRegex(discord.app_commands.CheckFailure, testo):
-                await controllo(utente(1, False))
+                await controllo(utente(altro, False))
 
 
 class TestScadenza(Base):

@@ -148,7 +148,7 @@ class CanaliMoto(commands.Cog):
 
     @app_commands.command(name="invia-embed-moto", description="Pubblica o aggiorna le schede dei canali moto")
     @app_commands.guild_only()
-    @ruolo_o_admin([config.RUOLO_SONDAGGIO_RADUNO], "❌ Non hai il permesso di inviare gli Embed dei canali moto.")
+    @ruolo_o_admin([config.RUOLO_INVIA_EMBED_MOTO], "❌ Non hai il permesso di inviare gli Embed dei canali moto.")
     async def invia_embed_moto(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         async with self._lock:

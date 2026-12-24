@@ -27,7 +27,7 @@ Per i dati: JSON locale più copia nel canale log (scelto), perché il disco di 
 
 ## Schede dei canali moto
 
-`/invia-embed-moto` (stessi permessi) pubblica un Embed fisso in `CH_LE_VOSTRE_MOTO` e uno in `CH_OFFICINA_ASSETTO`. Il bot riconosce le proprie schede dal footer, cercando tra i messaggi fissati e poi nella cronologia: se esistono le modifica, altrimenti le crea e le fissa.
+`/invia-embed-moto` (ruolo `RUOLO_INVIA_EMBED_MOTO` e amministratori) pubblica un Embed fisso in `CH_LE_VOSTRE_MOTO` e uno in `CH_OFFICINA_ASSETTO`. Il bot riconosce le proprie schede dal footer, cercando tra i messaggi fissati e poi nella cronologia: se esistono le modifica, altrimenti le crea e le fissa.
 
 ## Dati
 
