@@ -14,7 +14,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
-from utils import JsonStore, embed_base, rispondi, staff_only
+from utils import JsonStore, embed_base, rispondi, ruolo_o_admin
 
 log = logging.getLogger("mohamed.sondaggi")
 
@@ -31,6 +31,22 @@ def conta(sondaggio: dict[str, Any]) -> tuple[int, int]:
     """Voti (ci sarò, non ci sarò)."""
     voti = list(sondaggio["voti"].values())
     return voti.count("si"), voti.count("no")
+
+
+def tempo_rimanente(end_timestamp: float, adesso: float | None = None) -> str:
+    """Tempo alla scadenza: ore e minuti, oppure secondi nell'ultimo minuto."""
+    resto = int(end_timestamp - (time.time() if adesso is None else adesso))
+    if resto <= 0:
+        return "in chiusura…"
+    if resto < 60:
+        return f"tra {resto} {'secondo' if resto == 1 else 'secondi'}"
+    ore, minuti = resto // 3600, resto % 3600 // 60
+    parti = []
+    if ore:
+        parti.append(f"{ore} {'ora' if ore == 1 else 'ore'}")
+    if minuti:
+        parti.append(f"{minuti} {'minuto' if minuti == 1 else 'minuti'}")
+    return "tra " + " e ".join(parti)
 
 
 def _dettagli(embed: discord.Embed, s: dict[str, Any]) -> None:
@@ -52,7 +68,7 @@ def embed_sondaggio(s: dict[str, Any]) -> discord.Embed:
     )
     _dettagli(embed, s)
     embed.add_field(name="🗳️ Voti", value=_testo_voti(s), inline=False)
-    embed.add_field(name="⏳ Scadenza", value=f"<t:{s['end_timestamp']}:R>", inline=False)
+    embed.add_field(name="⏳ Scadenza", value=tempo_rimanente(s["end_timestamp"]), inline=False)
     return embed
 
 
@@ -135,7 +151,8 @@ class SondaggiRaduno(commands.Cog):
         self._revisione_backup = -1
         self._lock_backup = asyncio.Lock()
         self._lock_messaggi = asyncio.Lock()
-        self._conteggi_mostrati: dict[str, tuple[int, int]] = {}
+        # Ultimo (voti, scadenza) mostrato per sondaggio; None se il messaggio non esiste più
+        self._mostrati: dict[str, tuple[tuple[int, int], str] | None] = {}
 
     async def cog_load(self) -> None:
         self.store.inizializza()
@@ -161,7 +178,7 @@ class SondaggiRaduno(commands.Cog):
         luogo="Dove ci si deve incontrare",
     )
     @app_commands.guild_only()
-    @staff_only(config.RUOLI_GESTIONE_RADUNI)
+    @ruolo_o_admin(config.RUOLO_SONDAGGIO_RADUNO, "❌ Non hai il permesso di creare un sondaggio raduno.")
     async def sondaggio_raduno(
         self,
         interaction: discord.Interaction,
@@ -222,10 +239,11 @@ class SondaggiRaduno(commands.Cog):
             sondaggio["message_id"] = messaggio.id
             dati["attivi"][str(messaggio.id)] = sondaggio
             self._salva(dati)
+            self._mostrati[str(messaggio.id)] = (conta(sondaggio), tempo_rimanente(sondaggio["end_timestamp"]))
 
         await rispondi(
             interaction,
-            f"✅ Sondaggio pubblicato in {canale.mention}. Si chiude <t:{sondaggio['end_timestamp']}:R>.",
+            f"✅ Sondaggio pubblicato in {canale.mention}. Si chiude {tempo_rimanente(sondaggio['end_timestamp'])}.",
         )
         await self.backup()
 
@@ -264,17 +282,26 @@ class SondaggiRaduno(commands.Cog):
             await self.backup()
 
     async def _aggiorna_messaggio(self, poll_id: str) -> None:
-        """Aggiorna il conteggio live. I voti ravvicinati si fondono in un'unica modifica."""
+        """Aggiorna voti e scadenza, solo se il testo mostrato cambia.
+
+        I voti ravvicinati si fondono in un'unica modifica, per rispettare i limiti di Discord.
+        """
         async with self._lock_messaggi:
             sondaggio = self.store.read()["attivi"].get(poll_id)
-            if sondaggio is None or self._conteggi_mostrati.get(poll_id) == conta(sondaggio):
+            if sondaggio is None or "eliminato" in sondaggio.get("passi_fatti", []):
+                return
+            nuovo = (conta(sondaggio), tempo_rimanente(sondaggio["end_timestamp"]))
+            if poll_id in self._mostrati and self._mostrati[poll_id] in (None, nuovo):
                 return
             try:
                 canale = await self._canale(sondaggio["channel_id"])
                 await canale.get_partial_message(int(poll_id)).edit(embed=embed_sondaggio(sondaggio))
-                self._conteggi_mostrati[poll_id] = conta(sondaggio)
+                self._mostrati[poll_id] = nuovo
+            except discord.NotFound:
+                self._mostrati[poll_id] = None
+                log.warning("Messaggio del sondaggio %s eliminato a mano: l'esito uscirà comunque", poll_id)
             except discord.HTTPException as exc:
-                log.warning("Conteggio del sondaggio %s non aggiornato: %s", poll_id, exc)
+                log.warning("Messaggio del sondaggio %s non aggiornato: %s", poll_id, exc)
 
     # ------------------------------------------------------------ chiusura
 
@@ -284,19 +311,30 @@ class SondaggiRaduno(commands.Cog):
             await self.controlla()
         except Exception:  # il ciclo non deve mai fermarsi
             log.exception("Errore nel controllo dei sondaggi")
+        intervallo = self.prossimo_intervallo(time.time())
+        if intervallo != self.ciclo.seconds:
+            self.ciclo.change_interval(seconds=intervallo)
 
     @ciclo.before_loop
     async def _attendi_connessione(self) -> None:
         await self.bot.wait_until_ready()
 
+    def prossimo_intervallo(self, adesso: float) -> int:
+        """Rapido se un sondaggio entra nell'ultimo minuto prima del prossimo giro normale."""
+        soglia = 60 + config.INTERVALLO_CONTROLLO
+        if any(0 < s["end_timestamp"] - adesso < soglia for s in self.store.read()["attivi"].values()):
+            return config.INTERVALLO_ULTIMO_MINUTO
+        return config.INTERVALLO_CONTROLLO
+
     async def controlla(self) -> None:
-        """Un giro: recupera lo stato se serve, chiude i sondaggi scaduti, riallinea il backup."""
+        """Un giro: recupera lo stato se serve, aggiorna le scadenze, chiude, riallinea il backup."""
         if not self.pronto:
             await self._ripristina()
             if not self.pronto:
                 return
         for poll_id, sondaggio in self.store.read()["attivi"].items():
             if time.time() < sondaggio["end_timestamp"]:
+                await self._aggiorna_messaggio(poll_id)
                 continue
             try:
                 await self._chiudi(poll_id, sondaggio)
@@ -329,7 +367,7 @@ class SondaggiRaduno(commands.Cog):
             dati = self.store.read()
             dati["attivi"].pop(poll_id, None)
             self._salva(dati)
-        self._conteggi_mostrati.pop(poll_id, None)
+        self._mostrati.pop(poll_id, None)
         log.info("Sondaggio %s chiuso: %d a %d", poll_id, si, no)
 
     async def _segna(self, poll_id: str, passo: str) -> None:

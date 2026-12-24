@@ -23,7 +23,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("mohamed")
 
-COGS = ("cogs.sondaggi_raduno",)
+COGS = ("cogs.sondaggi_raduno", "cogs.canali_moto")
 
 
 class AlberoComandi(app_commands.CommandTree):

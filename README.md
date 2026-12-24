@@ -2,9 +2,13 @@
 
 Bot Discord che decide i raduni con un sondaggio di 24 ore.
 
-## Comando
+## Comandi
 
-`/sondaggio-raduno giorno ora luogo` (alto staff, Road Captain e amministratori) pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
+Li può usare chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO` e chi è amministratore del server.
+
+`/invia-embed-moto` pubblica le schede fisse in "le vostre moto" e "officina-e-assetto". Se ci sono già, le aggiorna.
+
+`/sondaggio-raduno giorno ora luogo` pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
 
 ## Preparazione su Discord
 
@@ -12,6 +16,7 @@ Bot Discord che decide i raduni con un sondaggio di 24 ore.
 2. Invita il bot con gli scope `bot` e `applications.commands`.
 3. Permessi del bot:
    - canali sondaggi e raduni: Vedere il canale, Inviare messaggi, Incorporare link
+   - "le vostre moto" e "officina-e-assetto": Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia, Fissare messaggi
    - canale log: Vedere il canale, Inviare messaggi, Allegare file, Leggere la cronologia, Fissare messaggi
 
 ## Avvio in locale

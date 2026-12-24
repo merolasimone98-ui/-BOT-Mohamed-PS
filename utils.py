@@ -8,7 +8,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import discord
 from discord import app_commands
@@ -63,17 +63,16 @@ class JsonStore:
         os.replace(tmp, self.path)
 
 
-def staff_only(role_ids: Iterable[int]):
-    """Check per slash command riservati a certi ruoli (gli amministratori passano sempre)."""
-    ids = set(role_ids)
+def ruolo_o_admin(role_id: int, messaggio: str):
+    """Check per slash command riservati a un ruolo (gli amministratori passano sempre)."""
 
     async def predicate(interaction: discord.Interaction) -> bool:
         user = interaction.user
         if isinstance(user, discord.Member) and (
-            user.guild_permissions.administrator or any(r.id in ids for r in user.roles)
+            user.guild_permissions.administrator or any(r.id == role_id for r in user.roles)
         ):
             return True
-        raise app_commands.CheckFailure("⛔ Non hai i permessi per usare questo comando.")
+        raise app_commands.CheckFailure(messaggio)
 
     return app_commands.check(predicate)
 

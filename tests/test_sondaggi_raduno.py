@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
 import main  # noqa: E402
+from cogs import canali_moto as cm  # noqa: E402
 from cogs import sondaggi_raduno as sr  # noqa: E402
 from utils import JsonStore  # noqa: E402
 
@@ -50,6 +51,7 @@ class CanaleFinto(discord.abc.Messageable):
         mid = self.id * 10 + len(self.inviati) + 1
         msg = MagicMock(id=mid, content=content, embed=embed, view=view)
         msg.author.id = BOT_ID
+        msg.embeds = [embed] if embed else []
         msg.edit, msg.delete, msg.pin = AsyncMock(), AsyncMock(), AsyncMock()
         self._allega(msg, file)
 
@@ -149,7 +151,8 @@ class TestCreazione(Base):
         self.assertEqual((s["giorno"], s["ora"], s["luogo"], s["autore_id"]), ("Sabato", "21:00", "Porto", 1))
         self.assertEqual((s["message_id"], s["channel_id"]), (msg.id, config.CH_SONDAGGI))
         self.assertAlmostEqual(s["end_timestamp"], prima + 86400, delta=3)
-        self.assertIn(f"<t:{s['end_timestamp']}:R>", str(msg.embed.to_dict()))
+        self.assertIn("tra 23 ore e 59 minuti", str(msg.embed.to_dict()))
+        self.assertNotIn("<t:", str(msg.embed.to_dict()))
         self.assertEqual([b.custom_id for b in msg.view.children], ["mprs_voto_si", "mprs_voto_no"])
         self.assertTrue(msg.view.is_persistent())
         self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
@@ -279,6 +282,123 @@ class TestBackup(Base):
         self.assertEqual(dati["attivi"][str(mid)]["voti"], {"1": "si"})
 
 
+class TestPermessi(unittest.IsolatedAsyncioTestCase):
+    async def test_ruolo_o_amministratore(self):
+        def utente(ruolo, admin):
+            u = MagicMock(spec=discord.Member)
+            u.roles = [SimpleNamespace(id=ruolo)]
+            u.guild_permissions = discord.Permissions(administrator=admin)
+            return MagicMock(user=u)
+
+        self.assertEqual(config.RUOLO_SONDAGGIO_RADUNO, 1585673423441363126)
+        for comando, testo in (
+            (sr.SondaggiRaduno.sondaggio_raduno, "creare un sondaggio raduno"),
+            (cm.CanaliMoto.invia_embed_moto, "Non hai il permesso"),
+        ):
+            controllo = comando.checks[-1]
+            self.assertTrue(await controllo(utente(config.RUOLO_SONDAGGIO_RADUNO, False)))
+            self.assertTrue(await controllo(utente(1, True)))
+            with self.assertRaisesRegex(discord.app_commands.CheckFailure, testo):
+                await controllo(utente(1, False))
+
+
+class TestScadenza(Base):
+    def test_formato(self):
+        for secondi, atteso in (
+            (86399, "tra 23 ore e 59 minuti"),
+            (86400, "tra 24 ore"),
+            (3900, "tra 1 ora e 5 minuti"),
+            (7260, "tra 2 ore e 1 minuto"),
+            (3600, "tra 1 ora"),
+            (3599, "tra 59 minuti"),
+            (60, "tra 1 minuto"),
+            (59.9, "tra 59 secondi"),
+            (45, "tra 45 secondi"),
+            (1, "tra 1 secondo"),
+            (0.5, "in chiusura…"),
+            (-5, "in chiusura…"),
+        ):
+            with self.subTest(secondi=secondi):
+                self.assertEqual(sr.tempo_rimanente(1000, adesso=1000 - secondi), atteso)
+
+    async def test_ciclo_modifica_solo_se_il_testo_cambia(self):
+        mid = await self.crea_id()
+        edit = self.sondaggi.inviati[0].edit
+        fine = self.stato(mid)["end_timestamp"]
+        with patch.object(sr.time, "time", return_value=fine - 7230):
+            await self.cog.controlla()
+            await self.cog.controlla()
+        self.assertEqual(edit.await_count, 1)
+        self.assertIn("tra 2 ore", str(edit.await_args.kwargs["embed"].to_dict()))
+        with patch.object(sr.time, "time", return_value=fine - 7100):
+            await self.cog.controlla()
+        self.assertEqual(edit.await_count, 2)
+
+    async def test_messaggio_eliminato_a_mano_non_viene_ritentato(self):
+        mid = await self.crea_id()
+        edit = self.sondaggi.inviati[0].edit
+        edit.side_effect = errore(discord.NotFound, 404)
+        fine = self.stato(mid)["end_timestamp"]
+        for resto in (7200, 5000, 3000):
+            with patch.object(sr.time, "time", return_value=fine - resto):
+                await self.cog.controlla()
+        self.assertEqual(edit.await_count, 1)
+
+    async def test_intervallo_rapido_vicino_alla_scadenza(self):
+        mid = await self.crea_id()
+        fine = self.stato(mid)["end_timestamp"]
+        self.assertEqual(self.cog.prossimo_intervallo(fine - 3600), config.INTERVALLO_CONTROLLO)
+        self.assertEqual(self.cog.prossimo_intervallo(fine - 80), config.INTERVALLO_ULTIMO_MINUTO)
+
+
+class TestCanaliMoto(Base):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        for c in (config.CH_LE_VOSTRE_MOTO, config.CH_OFFICINA_ASSETTO):
+            self.canali[c] = CanaleFinto(c)
+        self.moto = self.canali[config.CH_LE_VOSTRE_MOTO]
+        self.officina = self.canali[config.CH_OFFICINA_ASSETTO]
+        self.cog_moto = cm.CanaliMoto(self.cog.bot)
+
+    async def invia(self):
+        i = self.interazione()
+        await self.cog_moto.invia_embed_moto.callback(self.cog_moto, i)
+        self.assertTrue(i.response.defer.await_args.kwargs["ephemeral"])
+        self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
+        return i.followup.send.await_args.args[0]
+
+    async def test_invia_poi_aggiorna_senza_duplicare(self):
+        await self.invia()
+        self.moto.inviati[0].pin.assert_awaited_once()
+        await self.moto.send("messaggio successivo")
+        testo = await self.invia()
+        self.assertEqual(len(self.moto.inviati), 2)
+        self.assertEqual(len(self.officina.inviati), 1)
+        self.moto.inviati[0].edit.assert_awaited_once()
+        self.assertEqual(testo.count("aggiornato"), 2)
+
+    async def test_un_canale_in_errore_non_blocca_l_altro(self):
+        self.moto.send.side_effect = errore(discord.Forbidden, 403)
+        self.assertIn("❌", await self.invia())
+        self.assertEqual(len(self.officina.inviati), 1)
+
+    async def test_canale_mancante_e_permessi(self):
+        self.canali.pop(config.CH_LE_VOSTRE_MOTO)
+        self.cog.bot.fetch_channel = AsyncMock(side_effect=errore(discord.NotFound, 404))
+        self.officina.permessi = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
+        testo = await self.invia()
+        self.assertEqual(testo.count("❌"), 2)
+        # Senza cronologia non può sapere se l'Embed esiste già: non deve rischiare un doppione
+        self.assertEqual(self.officina.inviati, [])
+
+    def test_limiti_discord(self):
+        for crea in (cm.embed_vostre_moto, cm.embed_officina):
+            embed = crea()
+            self.assertLessEqual(len(embed), 6000)
+            self.assertLessEqual(len(embed.description), 4096)
+            self.assertTrue(all(len(f.value) <= 1024 for f in embed.fields))
+
+
 class TestAvvio(unittest.IsolatedAsyncioTestCase):
     async def test_setup_hook(self):
         bot = main.MohamedBot()
@@ -288,7 +408,7 @@ class TestAvvio(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(bot.get_cog("SondaggiRaduno"))
         self.assertIn("SondaggioRadunoView", [type(v).__name__ for v in bot.persistent_views])
         comandi = bot.tree.get_commands(guild=discord.Object(id=config.GUILD_ID))
-        self.assertEqual([c.name for c in comandi], ["sondaggio-raduno"])
+        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto"})
         await bot.close()
 
     async def test_web_server(self):
