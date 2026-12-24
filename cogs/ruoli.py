@@ -29,7 +29,6 @@ from utils.dm_embed import send_styled_dm
 log = logging.getLogger("mohamed.ruoli")
 
 LIMITE_CANDIDATURE = 500  # messaggi del canale staff controllati dopo un riavvio
-ETICHETTA_RADUNI = "ottieni il ruolo membro"
 COOLDOWN_RADUNI = 3.0  # secondi tra due clic dello stesso utente
 ERRORE_GENERICO = "❌ Si è verificato un errore: riprova tra poco."
 ERRORE_GERARCHIA = (
@@ -131,7 +130,7 @@ class PannelloRuoliView(discord.ui.View):
         return await nel_server_autorizzato(interaction)
 
     @discord.ui.button(
-        label=ETICHETTA_RADUNI, emoji="🏍️", style=discord.ButtonStyle.success, custom_id="mprs_ruolo_raduni_toggle"
+        label=config.ETICHETTA_RUOLO_RADUNI, emoji="🏍️", style=discord.ButtonStyle.success, custom_id="mprs_ruolo_raduni_toggle"
     )
     async def raduni(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
         attesa = _attesa_cooldown(interaction.user.id)
@@ -282,7 +281,7 @@ class Ruoli(commands.Cog):
         embed.add_field(
             name="🏁 Vuoi partecipare ai raduni?",
             value=(
-                f"Premi **🏍️ {ETICHETTA_RADUNI}** per avere subito <@&{config.RUOLO_PARTECIPANTI_RADUNI}>, "
+                f"Premi **🏍️ {config.ETICHETTA_RUOLO_RADUNI}** per avere subito <@&{config.RUOLO_PARTECIPANTI_RADUNI}>, "
                 "senza candidatura. Premi di nuovo per toglierlo."
             ),
             inline=False,

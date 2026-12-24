@@ -19,7 +19,7 @@ Per i dati: JSON locale più copia nel canale log (scelto), perché il disco di 
 
 - `/sondaggio-raduno giorno ora luogo`: per il ruolo `RUOLO_SONDAGGIO_RADUNO` (1585673423441363126) e gli amministratori.
 - Il sondaggio esce in `CH_SONDAGGI` (1581812445620601032) con conteggio live, tempo rimanente in ore e minuti (secondi nell'ultimo minuto, con controllo ogni 10 secondi) e due pulsanti persistenti con `custom_id` fissi (`mprs_voto_si`, `mprs_voto_no`). Il sondaggio si riconosce da `interaction.message.id`.
-- Un voto a testa, modificabile. Rivotare uguale dà un avviso privato. Errori e conferme sono sempre privati.
+- Vota solo chi ha `RUOLO_PARTECIPANTI_RADUNI`, amministratori compresi. Un voto a testa, modificabile. Rivotare uguale dà un avviso privato. Errori e conferme sono sempre privati.
 - Un sondaggio attivo con stesso giorno, ora e luogo viene rifiutato come duplicato.
 - Ogni 30 secondi il bot chiude i sondaggi scaduti, anche quelli scaduti mentre era spento: elimina il messaggio, pubblica l'esito nello stesso canale e, solo se `si > no`, l'annuncio in `CH_RADUNI_DATE` (1581800652990841064).
 - Pareggio, zero voti o vittoria del no: solo l'esito.

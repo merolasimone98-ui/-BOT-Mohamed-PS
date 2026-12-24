@@ -124,7 +124,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
 
     def interazione(self, uid=1, mid=None):
         i = MagicMock()
-        i.user.id = uid
+        i.user = MagicMock(spec=discord.Member, id=uid)
+        i.user.roles = [SimpleNamespace(id=config.RUOLO_PARTECIPANTI_RADUNI)]
         i.user.mention = f"<@{uid}>"
         i.message.id = mid
         i.client = self.cog.bot
@@ -202,6 +203,23 @@ class TestVoto(Base):
         self.assertEqual(sr.conta(self.stato(mid)), (1, 1))
         embed = self.sondaggi.inviati[0].edit.await_args.kwargs["embed"]
         self.assertIn("ci sarò 😀: **1**", str(embed.to_dict()))
+
+    async def test_senza_ruolo_non_si_vota(self):
+        mid = await self.crea_id()
+        await self.vota(1, "si", mid)
+        edit = self.sondaggi.inviati[0].edit
+        prima, modifiche = self.stato(mid), edit.await_count
+        for uid, scelta in ((1, "no"), (2, "si"), (2, "no")):
+            i = self.interazione(uid, mid)
+            i.user.roles = [SimpleNamespace(id=config.RUOLO_SONDAGGIO_RADUNO)]
+            i.user.guild_permissions = discord.Permissions.all()  # nemmeno gli amministratori
+            await self.cog.vota(i, scelta)
+            chiamata = i.response.send_message.await_args
+            self.assertTrue(chiamata.kwargs["ephemeral"])
+            for atteso in ("<@&1585677023601365002>", "<#1581811735181009017>", config.ETICHETTA_RUOLO_RADUNI):
+                self.assertIn(atteso, chiamata.args[0])
+        self.assertEqual(self.stato(mid), prima)
+        self.assertEqual(edit.await_count, modifiche)
 
     async def test_voto_dopo_scadenza_rifiutato(self):
         mid = await self.crea_id()

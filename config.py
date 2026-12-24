@@ -28,8 +28,9 @@ RUOLO_INVIA_EMBED_MOTO = 1585678881279582378  # /invia-embed-moto
 RUOLO_LISTA_MEMBRI_SONDAGGI = 1585802428333297888  # /lista-membri-sondaggi
 RUOLO_CHIUDI_SONDAGGIO_ORA = 1585802942563221625  # /chiudi-sondaggio-ora
 
-# Ruolo libero per chi vuole partecipare ai raduni (pulsante nel pannello ruoli)
+# Ruolo libero per chi vuole partecipare ai raduni (pulsante nel pannello ruoli). Serve per votare nei sondaggi.
 RUOLO_PARTECIPANTI_RADUNI = 1585677023601365002
+ETICHETTA_RUOLO_RADUNI = "ottieni il ruolo membro"
 
 # RUOLI del club, in ordine gerarchico
 RUOLI = {

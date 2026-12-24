@@ -12,7 +12,7 @@ Gli amministratori del server possono usarli tutti.
 
 `/invia-embed-moto` (ruolo `RUOLO_INVIA_EMBED_MOTO`) pubblica le schede fisse in "le vostre moto" e "officina-e-assetto". Se ci sono già, le aggiorna.
 
-`/sondaggio-raduno giorno ora luogo` (ruolo `RUOLO_SONDAGGIO_RADUNO`) pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Canali e ruoli si cambiano in `config.py`.
+`/sondaggio-raduno giorno ora luogo` (ruolo `RUOLO_SONDAGGIO_RADUNO`) pubblica un sondaggio nel canale sondaggi. Dopo 24 ore il bot lo elimina, pubblica l'esito e, se vince "ci sarò", annuncia il raduno nel canale raduni. Può votare solo chi ha il ruolo `RUOLO_PARTECIPANTI_RADUNI`, che si prende dal pannello ruoli. Canali e ruoli si cambiano in `config.py`.
 
 `/lista-membri-sondaggi [sondaggio_id]` (ruolo `RUOLO_LISTA_MEMBRI_SONDAGGI`) mostra in privato chi ha votato "ci sarò" e chi "non ci sarò". Senza parametro usa l'ultimo sondaggio. Oltre a quelli aperti, si possono consultare gli ultimi 10 chiusi.
 

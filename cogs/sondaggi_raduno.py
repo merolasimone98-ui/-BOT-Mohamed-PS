@@ -439,6 +439,15 @@ class SondaggiRaduno(commands.Cog):
     # ------------------------------------------------------------ voto
 
     async def vota(self, interaction: discord.Interaction, scelta: str) -> None:
+        utente = interaction.user
+        ruolo = config.RUOLO_PARTECIPANTI_RADUNI
+        if not (isinstance(utente, discord.Member) and any(r.id == ruolo for r in utente.roles)):
+            await rispondi(
+                interaction,
+                f"❌ Per votare devi avere il ruolo membro raduni (<@&{ruolo}>). Puoi ottenerlo in "
+                f"<#{config.CH_PANNELLO_RUOLI}> premendo **{config.ETICHETTA_RUOLO_RADUNI}**.",
+            )
+            return
         if not self.pronto:
             await rispondi(interaction, MSG_AVVIO)
             return
