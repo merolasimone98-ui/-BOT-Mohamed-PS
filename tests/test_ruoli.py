@@ -185,7 +185,9 @@ class TestCandidature(BaseRuoli):
         dm = m.send.await_args.kwargs["embed"]
         self.assertEqual(dm.author.name, config.DM_AUTHOR_NAME)
         self.assertIn("🛡️ **Ruolo:** 🔧 Meccanico", dm.description)
-        self.assertIn(f"🆔 **ID Riferimento:** `{msg.id}`", dm.description)
+        righe = dm.description.split("\n\n")[1].split("\n")
+        self.assertEqual([r.split("**")[1] for r in righe], ["Ruolo:", "Esito:", "Server:"])
+        self.assertNotIn(str(msg.id), str(dm.to_dict()))
         self.assertEqual(msg.components, [])
         self.assertEqual(self.cog_ruoli.store.read(), {})
         # Un secondo clic arrivato in ritardo non fa nulla

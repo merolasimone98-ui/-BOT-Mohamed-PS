@@ -428,7 +428,6 @@ class Ruoli(commands.Cog):
                 ("🛡️", "Ruolo", nome),
                 ("📌", "Esito", stato),
                 ("🏍️", "Server", guild.name),
-                ("🆔", "ID Riferimento", f"`{messaggio.id}`"),
             ]
             if not await send_styled_dm(membro, titolo, descrizione, righe):
                 risposta += "\n⚠️ Il messaggio privato non è arrivato: forse l'utente ha i DM chiusi."
