@@ -10,12 +10,9 @@ import discord
 from aiohttp import web
 from discord import app_commands
 from discord.ext import commands
-from dotenv import load_dotenv
 
 import config
 from utils import embed_base, invia_log, nel_server_autorizzato, rispondi
-
-load_dotenv()
 
 logging.basicConfig(
     level=logging.INFO,

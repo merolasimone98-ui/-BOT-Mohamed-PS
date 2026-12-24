@@ -1,5 +1,11 @@
 """Configurazione del bot Mohamed Peto Scorreggia: ID di server, canali e ruoli."""
 
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()  # qui e non in main.py: le costanti sotto leggono le variabili d'ambiente
+
 NOME_BOT = "Mohamed Peto Scorreggia"
 
 # Unico server in cui il bot può stare: esce in automatico da tutti gli altri
@@ -63,3 +69,8 @@ COLORE_INFO = 0x3498DB
 COLORE_MOTO = 0x00B8D9
 COLORE_OFFICINA = 0xFF5722
 FOOTER = NOME_BOT
+
+# MESSAGGI PRIVATI (autore e immagine si possono cambiare anche con le variabili d'ambiente)
+DM_EMBED_COLOR = 0x0066CC
+DM_AUTHOR_NAME = os.getenv("DM_AUTHOR_NAME", "").strip() or NOME_BOT
+DM_THUMBNAIL_URL = os.getenv("DM_THUMBNAIL_URL", "").strip()  # https://..., vuoto = nessuna immagine

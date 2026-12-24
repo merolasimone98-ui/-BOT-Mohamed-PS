@@ -17,7 +17,7 @@ import config
 
 log = logging.getLogger("mohamed.utils")
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 LIMITE_RICERCA = 1000  # messaggi controllati se una scheda fissa non è tra quelli fissati
 
 

@@ -24,6 +24,7 @@ from utils import (
     rispondi,
     ruolo_o_admin,
 )
+from utils.dm_embed import send_styled_dm
 
 log = logging.getLogger("mohamed.ruoli")
 
@@ -90,13 +91,6 @@ def ruoli_presenti(guild: discord.Guild) -> list[InfoRuolo]:
 async def _segnala(client: discord.Client, testo: str) -> None:
     log.warning(testo)
     await invia_log(client, embed_base("⚠️ Problema con i ruoli", testo, config.COLORE_ERRORE))
-
-
-async def _dm(membro: discord.Member, testo: str) -> None:
-    try:
-        await membro.send(testo)
-    except discord.HTTPException:
-        pass  # messaggi privati chiusi
 
 
 # ---------------------------------------------------------------- pannello
@@ -405,15 +399,19 @@ class Ruoli(commands.Cog):
                 esito, colore = f"✅ Approvata da {interaction.user.mention}", config.COLORE_SUCCESSO
                 risposta = f"✅ Candidatura approvata: {membro.mention} ora ha il ruolo {nome}."
                 dm = (
-                    f"🎉 Complimenti! La tua candidatura per **{nome}** su **{guild.name}** è stata **approvata**. "
-                    "Il ruolo ti è stato assegnato. Ti diamo il benvenuto nello staff! 🏍️"
+                    "Candidatura approvata",
+                    "La tua candidatura è stata accettata e il ruolo ti è stato assegnato. "
+                    "Ti diamo il benvenuto nello staff.",
+                    "✅ Approvata",
                 )
             else:
                 esito, colore = f"❌ Rifiutata da {interaction.user.mention}", config.COLORE_ERRORE
                 risposta = f"✅ Candidatura di {membro.mention} rifiutata."
                 dm = (
-                    f"Ciao! La tua candidatura per **{nome}** su **{guild.name}** non è stata accettata questa volta. "
-                    "Continua a partecipare ai raduni e riprova più avanti! 🏍️"
+                    "Candidatura non accettata",
+                    "La tua candidatura non è stata accettata. Puoi continuare a partecipare ai raduni "
+                    "e ripresentarla più avanti.",
+                    "❌ Non accettata",
                 )
 
             embed = messaggio.embeds[0]
@@ -424,9 +422,17 @@ class Ruoli(commands.Cog):
             dati.pop(str(messaggio.id), None)
             self.store.write(dati)
 
-        await rispondi(interaction, risposta)
         if dm:
-            await _dm(membro, dm)
+            titolo, descrizione, stato = dm
+            righe = [
+                ("🛡️", "Ruolo", nome),
+                ("📌", "Esito", stato),
+                ("🏍️", "Server", guild.name),
+                ("🆔", "ID Riferimento", f"`{messaggio.id}`"),
+            ]
+            if not await send_styled_dm(membro, titolo, descrizione, righe):
+                risposta += "\n⚠️ Il messaggio privato non è arrivato: forse l'utente ha i DM chiusi."
+        await rispondi(interaction, risposta)
 
 
 async def setup(bot: commands.Bot) -> None:

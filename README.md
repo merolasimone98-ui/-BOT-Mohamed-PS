@@ -37,6 +37,10 @@ python main.py
 
 Prima dell'ultimo comando scrivi il token in `.env`. Non pubblicare mai quel file.
 
+## Messaggi privati
+
+Tutti i DM passano da `send_styled_dm` in `utils/dm_embed.py`, così hanno lo stesso stile. Il colore si cambia in `config.py`. Autore e immagine si cambiano anche con le variabili d'ambiente facoltative `DM_AUTHOR_NAME` e `DM_THUMBNAIL_URL` (solo indirizzi `https://`).
+
 ## Render
 
 Web Service con build `pip install -r requirements.txt`, avvio `python main.py` e variabile d'ambiente `DISCORD_TOKEN`.

@@ -182,6 +182,10 @@ class TestCandidature(BaseRuoli):
         await self.valuta(self.membro(9, ALTO_STAFF), "approva", msg)
         self.assertEqual(m.add_roles.await_args.args[0].id, config.RUOLI["meccanico"])
         m.send.assert_awaited_once()
+        dm = m.send.await_args.kwargs["embed"]
+        self.assertEqual(dm.author.name, config.DM_AUTHOR_NAME)
+        self.assertIn("🛡️ **Ruolo:** 🔧 Meccanico", dm.description)
+        self.assertIn(f"🆔 **ID Riferimento:** `{msg.id}`", dm.description)
         self.assertEqual(msg.components, [])
         self.assertEqual(self.cog_ruoli.store.read(), {})
         # Un secondo clic arrivato in ritardo non fa nulla
@@ -192,7 +196,9 @@ class TestCandidature(BaseRuoli):
         m = self.membro(1)
         m.send.side_effect = errore(discord.Forbidden, 403)
         await self.candida(m)
-        self.assertIn("rifiutata", await self.valuta(self.membro(9, ALTO_STAFF), "rifiuta", self.staff.inviati[0]))
+        testo = await self.valuta(self.membro(9, ALTO_STAFF), "rifiuta", self.staff.inviati[0])
+        self.assertIn("rifiutata", testo)
+        self.assertIn("messaggio privato", testo)
         m.add_roles.assert_not_awaited()
 
     async def test_chi_puo_valutare(self):
