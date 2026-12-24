@@ -399,6 +399,7 @@ class TestPermessi(unittest.IsolatedAsyncioTestCase):
             (sr.SondaggiRaduno.sondaggio_raduno, sondaggi, moto, "creare un sondaggio raduno"),
             (cm.CanaliMoto.invia_embed_moto, moto, sondaggi, "Embed dei canali moto"),
             (sr.SondaggiRaduno.lista_membri_sondaggi, 1585802428333297888, sondaggi, "chi ha votato"),
+            (sr.SondaggiRaduno.chiudi_sondaggio_ora, 1585802942563221625, sondaggi, "chiudere"),
         ):
             controllo = comando.checks[-1]
             self.assertTrue(await controllo(utente(ruolo, False)))
@@ -564,7 +565,7 @@ class TestAvvio(unittest.IsolatedAsyncioTestCase):
             {type(v).__name__ for v in bot.persistent_views}, {"SondaggioRadunoView", "PannelloRuoliView"}
         )
         comandi = bot.tree.get_commands(guild=discord.Object(id=config.GUILD_ID))
-        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto", "pannello_ruoli", "lista-membri-sondaggi"})
+        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto", "pannello_ruoli", "lista-membri-sondaggi", "chiudi-sondaggio-ora"})
         await bot.close()
 
     async def test_web_server(self):

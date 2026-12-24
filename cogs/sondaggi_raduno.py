@@ -7,20 +7,29 @@ import io
 import json
 import logging
 import time
-from typing import Any
+from typing import Any, Callable, NamedTuple
 
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 import config
-from utils import JsonStore, embed_base, ha_ruolo_o_admin, nel_server_autorizzato, rispondi, ruolo_o_admin
+from utils import (
+    JsonStore,
+    embed_base,
+    ha_ruolo_o_admin,
+    invia_log,
+    nel_server_autorizzato,
+    rispondi,
+    ruolo_o_admin,
+)
+from utils.data_raduno import interpreta_raduno
 
 log = logging.getLogger("mohamed.sondaggi")
 
 # "revisione" cresce a ogni modifica: all'avvio vince la copia (locale o backup) più recente.
 # "recenti" conserva gli ultimi sondaggi chiusi, per /lista-membri-sondaggi.
-STATO_INIZIALE: dict[str, Any] = {"attivi": {}, "recenti": {}, "revisione": 0}
+STATO_INIZIALE: dict[str, Any] = {"attivi": {}, "recenti": {}, "promemoria": {}, "revisione": 0}
 FILE_BACKUP = "sondaggi_raduno_backup.json"
 TESTO_BACKUP = "🗄️ **Backup sondaggi raduno** — aggiornato dal bot, non eliminare questo messaggio."
 MSG_AVVIO = "⏳ Il bot sta recuperando i sondaggi salvati: riprova tra poco."
@@ -48,6 +57,17 @@ def tempo_rimanente(end_timestamp: float, adesso: float | None = None) -> str:
     if minuti:
         parti.append(f"{minuti} {'minuto' if minuti == 1 else 'minuti'}")
     return "tra " + " e ".join(parti)
+
+
+class Chiusura(NamedTuple):
+    si: int
+    no: int
+    raduno: int | None  # timestamp del raduno, se c'è un promemoria programmato
+
+
+def _creazione(s: dict[str, Any]) -> int:
+    """Quando è nato il sondaggio: "domani" si conta da qui. I sondaggi più vecchi non lo salvavano."""
+    return s.get("creato_timestamp", s["end_timestamp"] - config.DURATA_SONDAGGIO)
 
 
 def _dettagli(embed: discord.Embed, s: dict[str, Any]) -> None:
@@ -106,6 +126,19 @@ def embed_annuncio(s: dict[str, Any]) -> discord.Embed:
         inline=False,
     )
     embed.add_field(name="🙋 Proposto da", value=f"<@{s['autore_id']}>", inline=False)
+    return embed
+
+
+def embed_promemoria(p: dict[str, Any]) -> discord.Embed:
+    quando = p["raduno_timestamp"]
+    embed = embed_base(
+        "⏰🏍️ IL RADUNO STA PER INIZIARE! 🏍️⏰",
+        f"🔥 Ci siamo quasi: si parte <t:{quando}:R>!\n\n"
+        "⛽ Controllate la moto, 🪖 preparate il casco e fatevi trovare puntuali al punto d'incontro. 🏁",
+        config.COLORE_PRINCIPALE,
+    )
+    _dettagli(embed, p)
+    embed.add_field(name="🗓️ Data e ora", value=f"<t:{quando}:F>", inline=False)
     return embed
 
 
@@ -184,6 +217,7 @@ class SondaggiRaduno(commands.Cog):
         self._revisione_backup = -1
         self._lock_backup = asyncio.Lock()
         self._lock_messaggi = asyncio.Lock()
+        self._lock_chiusura = asyncio.Lock()
         # Ultimo (voti, scadenza) mostrato per sondaggio; None se il messaggio non esiste più
         self._mostrati: dict[str, tuple[tuple[int, int], str] | None] = {}
 
@@ -254,13 +288,15 @@ class SondaggiRaduno(commands.Cog):
             ):
                 await rispondi(interaction, "⚠️ C'è già un sondaggio attivo con stesso giorno, ora e luogo.")
                 return
+            adesso = int(time.time())
             sondaggio = {
                 "giorno": giorno,
                 "ora": ora,
                 "luogo": luogo,
                 "autore_id": interaction.user.id,
                 "channel_id": canale.id,
-                "end_timestamp": int(time.time()) + config.DURATA_SONDAGGIO,
+                "creato_timestamp": adesso,
+                "end_timestamp": adesso + config.DURATA_SONDAGGIO,
                 "voti": {},
             }
             try:
@@ -274,10 +310,18 @@ class SondaggiRaduno(commands.Cog):
             self._salva(dati)
             self._mostrati[str(messaggio.id)] = (conta(sondaggio), tempo_rimanente(sondaggio["end_timestamp"]))
 
-        await rispondi(
-            interaction,
-            f"✅ Sondaggio pubblicato in {canale.mention}. Si chiude {tempo_rimanente(sondaggio['end_timestamp'])}.",
-        )
+        testo = f"✅ Sondaggio pubblicato in {canale.mention}. Si chiude {tempo_rimanente(sondaggio['end_timestamp'])}."
+        raduno = interpreta_raduno(giorno, ora, adesso)
+        if raduno is None:
+            testo += (
+                "\n⚠️ Non capisco con certezza data e ora, quindi non ci sarà il promemoria automatico. "
+                "Formati consigliati: giorno `27/12` o `Sabato`, ora `21:00`."
+            )
+        else:
+            testo += f"\n🗓️ Raduno: <t:{raduno}:F>. Se vince ci sarò, il promemoria parte 2 ore prima."
+            if raduno <= sondaggio["end_timestamp"]:
+                testo += "\n⚠️ Il raduno è prima della fine del sondaggio: chiudilo in tempo con `/chiudi-sondaggio-ora`."
+        await rispondi(interaction, testo)
         await self.backup()
 
     def _consultabili(self) -> dict[str, dict[str, Any]]:
@@ -316,16 +360,81 @@ class SondaggiRaduno(commands.Cog):
     async def autocomplete_sondaggi(
         self, interaction: discord.Interaction, testo: str
     ) -> list[app_commands.Choice[str]]:
+        return self._suggerimenti(interaction, testo, config.RUOLO_LISTA_MEMBRI_SONDAGGI, self._consultabili)
+
+    def _suggerimenti(
+        self,
+        interaction: discord.Interaction,
+        testo: str,
+        ruolo: int,
+        sondaggi: Callable[[], dict[str, dict[str, Any]]],
+    ) -> list[app_commands.Choice[str]]:
         # Discord chiede i suggerimenti senza passare dal controllo del ruolo del comando.
-        if not self.pronto or not ha_ruolo_o_admin(interaction.user, [config.RUOLO_LISTA_MEMBRI_SONDAGGI]):
+        if not self.pronto or not ha_ruolo_o_admin(interaction.user, [ruolo]):
             return []
         scelte = []
-        for poll_id, s in self._consultabili().items():
+        for poll_id, s in sondaggi().items():
             icona = "🟢" if time.time() < s["end_timestamp"] else "🔒"
             nome = f"{icona} {s['giorno']}, {s['ora']} · {s['luogo']}"
             if testo.casefold() in nome.casefold() or testo == poll_id:
                 scelte.append(app_commands.Choice(name=nome if len(nome) <= 100 else nome[:99] + "…", value=poll_id))
         return scelte[:25]
+
+    # ------------------------------------------------------------ chiusura anticipata
+
+    def _attivi(self) -> dict[str, dict[str, Any]]:
+        """Sondaggi ancora aperti al voto, dal più nuovo."""
+        attivi = self.store.read()["attivi"]
+        return {i: attivi[i] for i in sorted(attivi, key=int, reverse=True) if time.time() < attivi[i]["end_timestamp"]}
+
+    @app_commands.command(name="chiudi-sondaggio-ora", description="Chiude subito un sondaggio raduno attivo")
+    @app_commands.describe(sondaggio_id="Sondaggio da chiudere (se vuoto, il più recente)")
+    @app_commands.guild_only()
+    @ruolo_o_admin([config.RUOLO_CHIUDI_SONDAGGIO_ORA], "❌ Non hai il permesso di chiudere i sondaggi raduno.")
+    async def chiudi_sondaggio_ora(self, interaction: discord.Interaction, sondaggio_id: str | None = None) -> None:
+        await interaction.response.defer(ephemeral=True)
+        if not self.pronto:
+            await rispondi(interaction, MSG_AVVIO)
+            return
+        async with self.store.lock:
+            attivi = self._attivi()
+            if not attivi:
+                await rispondi(interaction, "ℹ️ Non ci sono sondaggi attivi da chiudere.")
+                return
+            poll_id = sondaggio_id.strip() if sondaggio_id else next(iter(attivi))
+            if poll_id not in attivi:
+                await rispondi(interaction, "❌ Sondaggio attivo non trovato: scegline uno dai suggerimenti.")
+                return
+            # Scade adesso: da qui i voti sono rifiutati e, se qualcosa va storto, ci pensa il ciclo.
+            dati = self.store.read()
+            sondaggio = dati["attivi"][poll_id]
+            sondaggio["creato_timestamp"] = _creazione(sondaggio)
+            sondaggio["end_timestamp"] = int(time.time())
+            self._salva(dati)
+
+        nome = f"**{sondaggio['giorno']}**, ore **{sondaggio['ora']}**"
+        try:
+            chiusura = await self.chiudi_sondaggio(poll_id)
+        except discord.HTTPException as exc:
+            log.warning("Chiusura anticipata di %s incompleta: %s", poll_id, exc)
+            testo = f"⚠️ Voto chiuso per {nome}, ma Discord ha dato un errore: completo la chiusura appena possibile."
+        else:
+            testo = f"✅ Sondaggio chiuso per {nome}."
+            if chiusura is not None:
+                testo += f" ci sarò 😀: **{chiusura.si}**, non ci sarò ☹️: **{chiusura.no}**."
+                if chiusura.si > chiusura.no:
+                    testo += f"\n📣 Annuncio pubblicato in <#{config.CH_RADUNI_DATE}>."
+                    testo += (
+                        f"\n⏰ Raduno: <t:{chiusura.raduno}:F>. Il promemoria parte 2 ore prima."
+                        if chiusura.raduno
+                        else "\n⚠️ Nessun promemoria: la data non è chiara oppure è già passata."
+                    )
+        await rispondi(interaction, testo)
+        await self.backup()
+
+    @chiudi_sondaggio_ora.autocomplete("sondaggio_id")
+    async def autocomplete_attivi(self, interaction: discord.Interaction, testo: str) -> list[app_commands.Choice[str]]:
+        return self._suggerimenti(interaction, testo, config.RUOLO_CHIUDI_SONDAGGIO_ORA, self._attivi)
 
     # ------------------------------------------------------------ voto
 
@@ -407,7 +516,7 @@ class SondaggiRaduno(commands.Cog):
         return config.INTERVALLO_CONTROLLO
 
     async def controlla(self) -> None:
-        """Un giro: recupera lo stato se serve, aggiorna le scadenze, chiude, riallinea il backup."""
+        """Un giro: recupera lo stato se serve, aggiorna le scadenze, chiude, invia i promemoria, salva il backup."""
         if not self.pronto:
             await self._ripristina()
             if not self.pronto:
@@ -417,42 +526,100 @@ class SondaggiRaduno(commands.Cog):
                 await self._aggiorna_messaggio(poll_id)
                 continue
             try:
-                await self._chiudi(poll_id, sondaggio)
+                await self.chiudi_sondaggio(poll_id)
             except discord.HTTPException as exc:
                 log.warning("Chiusura del sondaggio %s incompleta, riprovo al prossimo giro: %s", poll_id, exc)
             except Exception:
                 log.exception("Errore nella chiusura del sondaggio %s", poll_id)
+        await self._invia_promemoria()
         await self.backup()
 
-    async def _chiudi(self, poll_id: str, sondaggio: dict[str, Any]) -> None:
-        # I voti sono congelati: vota() rifiuta tutto dopo la scadenza.
-        fatti = sondaggio.get("passi_fatti", [])
-        canale = await self._canale(sondaggio["channel_id"])
+    async def chiudi_sondaggio(self, poll_id: str) -> Chiusura | None:
+        """Chiude un sondaggio scaduto: elimina, pubblica l'esito, annuncia e programma il promemoria.
 
-        if "eliminato" not in fatti:
-            try:
-                await canale.get_partial_message(int(poll_id)).delete()
-            except (discord.NotFound, discord.Forbidden) as exc:
-                log.warning("Messaggio del sondaggio %s non eliminabile: %s", poll_id, exc)
-            await self._segna(poll_id, "eliminato")
-        if "esito" not in fatti:
-            await canale.send(embed=embed_esito(sondaggio))
-            await self._segna(poll_id, "esito")
-        si, no = conta(sondaggio)
-        if si > no:
-            raduni = await self._canale(config.CH_RADUNI_DATE)
-            await raduni.send(embed=embed_annuncio(sondaggio))
+        Usata dal ciclo e da /chiudi-sondaggio-ora. Restituisce None se è già stato chiuso.
+        Se Discord dà errore a metà, il ciclo riprende dai passi mancanti.
+        """
+        async with self._lock_chiusura:  # il ciclo e il comando non devono chiudere insieme
+            # I voti sono congelati: vota() rifiuta tutto dopo la scadenza.
+            sondaggio = self.store.read()["attivi"].get(poll_id)
+            if sondaggio is None:
+                return None
+            fatti = sondaggio.get("passi_fatti", [])
+            canale = await self._canale(sondaggio["channel_id"])
 
-        async with self.store.lock:
-            dati = self.store.read()
-            chiuso = dati["attivi"].pop(poll_id)
-            chiuso.pop("passi_fatti", None)
-            dati["recenti"][poll_id] = chiuso
-            for vecchio in sorted(dati["recenti"], key=int)[: -config.SONDAGGI_RECENTI]:
-                del dati["recenti"][vecchio]
-            self._salva(dati)
-        self._mostrati.pop(poll_id, None)
-        log.info("Sondaggio %s chiuso: %d a %d", poll_id, si, no)
+            if "eliminato" not in fatti:
+                try:
+                    await canale.get_partial_message(int(poll_id)).delete()
+                except (discord.NotFound, discord.Forbidden) as exc:
+                    log.warning("Messaggio del sondaggio %s non eliminabile: %s", poll_id, exc)
+                await self._segna(poll_id, "eliminato")
+            if "esito" not in fatti:
+                await canale.send(embed=embed_esito(sondaggio))
+                await self._segna(poll_id, "esito")
+            si, no = conta(sondaggio)
+            raduno = None
+            if si > no:
+                raduni = await self._canale(config.CH_RADUNI_DATE)
+                await raduni.send(embed=embed_annuncio(sondaggio))
+                raduno = interpreta_raduno(sondaggio["giorno"], sondaggio["ora"], _creazione(sondaggio))
+                if raduno is not None and raduno <= time.time():
+                    raduno = None
+
+            async with self.store.lock:
+                dati = self.store.read()
+                chiuso = dati["attivi"].pop(poll_id)
+                chiuso.pop("passi_fatti", None)
+                dati["recenti"][poll_id] = chiuso
+                for vecchio in sorted(dati["recenti"], key=int)[: -config.SONDAGGI_RECENTI]:
+                    del dati["recenti"][vecchio]
+                if raduno is not None:
+                    dati["promemoria"][poll_id] = {
+                        "giorno": sondaggio["giorno"],
+                        "ora": sondaggio["ora"],
+                        "luogo": sondaggio["luogo"],
+                        "raduno_timestamp": raduno,
+                        "promemoria_inviato": False,
+                    }
+                self._salva(dati)
+            self._mostrati.pop(poll_id, None)
+            log.info("Sondaggio %s chiuso: %d a %d", poll_id, si, no)
+
+        if si > no and raduno is None:
+            testo = (
+                f"Nessun promemoria per il raduno di **{sondaggio['giorno']}**, ore **{sondaggio['ora']}** "
+                f"({sondaggio['luogo']}): la data non è chiara oppure è già passata. Avvisate voi i partecipanti."
+            )
+            log.warning(testo)
+            await invia_log(self.bot, embed_base("⚠️ Raduno senza promemoria", testo, config.COLORE_ERRORE))
+        return Chiusura(si, no, raduno)
+
+    async def _invia_promemoria(self) -> None:
+        for poll_id, p in self.store.read()["promemoria"].items():
+            resto = p["raduno_timestamp"] - time.time()
+            if resto > config.ANTICIPO_PROMEMORIA:
+                continue
+            if resto > 0 and not p["promemoria_inviato"]:
+                ruolo = config.RUOLO_PARTECIPANTI_RADUNI
+                try:
+                    canale = await self._canale(config.CH_PROMEMORIA_RADUNI)
+                    await canale.send(
+                        content=f"<@&{ruolo}>",
+                        embed=embed_promemoria(p),
+                        allowed_mentions=discord.AllowedMentions(
+                            everyone=False, users=False, roles=[discord.Object(id=ruolo)]
+                        ),
+                    )
+                except discord.HTTPException as exc:
+                    log.warning("Promemoria %s non inviato, riprovo al prossimo giro: %s", poll_id, exc)
+                    continue
+            else:
+                log.warning("Promemoria %s scaduto: il raduno è già iniziato", poll_id)
+            async with self.store.lock:
+                dati = self.store.read()
+                dati["promemoria"].pop(poll_id, None)
+                self._salva(dati)
+            await self.backup()  # subito, così un riavvio non lo ripete
 
     async def _segna(self, poll_id: str, passo: str) -> None:
         async with self.store.lock:
@@ -493,14 +660,15 @@ class SondaggiRaduno(commands.Cog):
                 copia = json.loads(grezzo)
                 revisione = int(copia["revisione"])
                 attivi = dict(copia["attivi"])
-                recenti = dict(copia.get("recenti", {}))  # assente nei backup più vecchi
+                # Sezioni assenti nei backup più vecchi
+                altre = {k: dict(copia.get(k, {})) for k in ("recenti", "promemoria")}
             except (ValueError, KeyError, TypeError) as exc:
                 log.error("Backup illeggibile, uso il file locale: %s", exc)
             else:
                 self._revisione_backup = revisione
                 async with self.store.lock:
                     if revisione > self.store.read()["revisione"]:
-                        self.store.write({"attivi": attivi, "recenti": recenti, "revisione": revisione})
+                        self.store.write({"attivi": attivi, **altre, "revisione": revisione})
                         log.info("Recuperati %d sondaggi dal backup", len(attivi))
         self.pronto = True
 

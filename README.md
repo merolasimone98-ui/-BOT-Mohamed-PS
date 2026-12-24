@@ -16,6 +16,12 @@ Gli amministratori del server possono usarli tutti.
 
 `/lista-membri-sondaggi [sondaggio_id]` (ruolo `RUOLO_LISTA_MEMBRI_SONDAGGI`) mostra in privato chi ha votato "ci sarò" e chi "non ci sarò". Senza parametro usa l'ultimo sondaggio. Oltre a quelli aperti, si possono consultare gli ultimi 10 chiusi.
 
+`/chiudi-sondaggio-ora [sondaggio_id]` (ruolo `RUOLO_CHIUDI_SONDAGGIO_ORA`) chiude subito un sondaggio aperto, come alla scadenza delle 24 ore.
+
+### Promemoria
+
+Due ore prima di un raduno confermato il bot avvisa nel canale raduni e menziona il ruolo `RUOLO_PARTECIPANTI_RADUNI`. Funziona solo se data e ora sono chiare. Giorno: `oggi`, `domani`, `Sabato`, `27/12`, `27 dicembre`. Ora: `21:00`, `21.30`, `21`. Gli orari sono quelli italiani. Nel dubbio il bot non programma il promemoria e lo segnala.
+
 ## Preparazione su Discord
 
 1. Crea un'applicazione nel [Developer Portal](https://discord.com/developers/applications). Non servono intent privilegiati.
@@ -25,6 +31,7 @@ Gli amministratori del server possono usarli tutti.
    - canale ruoli, "le vostre moto" e "officina-e-assetto": Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia, Fissare messaggi
    - canale coordinamento staff: Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia
    - in tutto il server: Gestisci ruoli, con il ruolo del bot **sopra** quelli che deve assegnare
+   - canale raduni, per il promemoria: Menziona @everyone, @here e tutti i ruoli (oppure rendi menzionabile il ruolo raduni)
    - canale log: Vedere il canale, Inviare messaggi, Allegare file, Leggere la cronologia, Fissare messaggi
 
 ## Avvio in locale
