@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import logging
-from typing import Any, Callable
+from typing import Callable
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 import config
-from utils import embed_base, rispondi, ruolo_o_admin
-
-log = logging.getLogger("mohamed.canali_moto")
-
-LIMITE_RICERCA = 1000  # messaggi controllati se la scheda non è tra quelli fissati
+from utils import embed_base, pubblica_scheda, rispondi, ruolo_o_admin
 
 
 def embed_vostre_moto() -> discord.Embed:
@@ -153,56 +148,12 @@ class CanaliMoto(commands.Cog):
 
     @app_commands.command(name="invia-embed-moto", description="Pubblica o aggiorna le schede dei canali moto")
     @app_commands.guild_only()
-    @ruolo_o_admin(config.RUOLO_SONDAGGIO_RADUNO, "❌ Non hai il permesso di inviare gli Embed dei canali moto.")
+    @ruolo_o_admin([config.RUOLO_SONDAGGIO_RADUNO], "❌ Non hai il permesso di inviare gli Embed dei canali moto.")
     async def invia_embed_moto(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         async with self._lock:
-            esiti = [await self._pubblica(canale_id, nome, crea()) for canale_id, nome, crea in SCHEDE]
+            esiti = [await pubblica_scheda(self.bot, canale_id, nome, crea()) for canale_id, nome, crea in SCHEDE]
         await rispondi(interaction, "\n".join(esiti))
-
-    async def _pubblica(self, canale_id: int, nome: str, embed: discord.Embed) -> str:
-        """Aggiorna la scheda se esiste, altrimenti la crea. Restituisce la riga di esito."""
-        try:
-            canale = self.bot.get_channel(canale_id) or await self.bot.fetch_channel(canale_id)
-            if not isinstance(canale, discord.abc.Messageable):
-                return f"❌ **{nome}**: non è un canale di testo."
-            p = canale.permissions_for(canale.guild.me)
-            # Senza cronologia non si può sapere se la scheda esiste già.
-            if not (p.view_channel and p.send_messages and p.embed_links and p.read_message_history):
-                return (
-                    f"❌ **{nome}**: mi servono i permessi Vedere il canale, Inviare messaggi, "
-                    "Incorporare link e Leggere la cronologia."
-                )
-            esistente = await self._cerca(canale, embed.footer.text)
-            if esistente is not None:
-                await esistente.edit(embed=embed)
-                return f"♻️ {canale.mention}: Embed aggiornato."
-            messaggio = await canale.send(embed=embed)
-        except discord.NotFound:
-            return f"❌ **{nome}**: canale o messaggio non trovato."
-        except discord.Forbidden:
-            return f"❌ **{nome}**: Discord mi nega l'accesso, controlla i permessi del canale."
-        except discord.HTTPException as exc:
-            log.warning("Embed di %s non inviato: %s", nome, exc)
-            return f"❌ **{nome}**: errore di Discord, riprova tra poco."
-        try:
-            await messaggio.pin()
-        except discord.HTTPException as exc:
-            log.warning("Embed di %s non fissato: %s", nome, exc)
-            return f"✅ {canale.mention}: Embed inviato. ⚠️ Non riesco a fissarlo: fissalo a mano."
-        return f"✅ {canale.mention}: Embed inviato e fissato."
-
-    async def _cerca(self, canale: Any, footer: str) -> discord.Message | None:
-        def valido(m: discord.Message) -> bool:
-            return m.author.id == self.bot.user.id and any(e.footer.text == footer for e in m.embeds)
-
-        async for messaggio in canale.pins():
-            if valido(messaggio):
-                return messaggio
-        async for messaggio in canale.history(limit=LIMITE_RICERCA):
-            if valido(messaggio):
-                return messaggio
-        return None
 
 
 async def setup(bot: commands.Bot) -> None:

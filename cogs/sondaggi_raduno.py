@@ -182,7 +182,7 @@ class SondaggiRaduno(commands.Cog):
         luogo="Dove ci si deve incontrare",
     )
     @app_commands.guild_only()
-    @ruolo_o_admin(config.RUOLO_SONDAGGIO_RADUNO, "❌ Non hai il permesso di creare un sondaggio raduno.")
+    @ruolo_o_admin([config.RUOLO_SONDAGGIO_RADUNO], "❌ Non hai il permesso di creare un sondaggio raduno.")
     async def sondaggio_raduno(
         self,
         interaction: discord.Interaction,

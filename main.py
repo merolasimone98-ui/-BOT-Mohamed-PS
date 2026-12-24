@@ -13,7 +13,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 
 import config
-from utils import embed_base, nel_server_autorizzato, rispondi
+from utils import embed_base, invia_log, nel_server_autorizzato, rispondi
 
 load_dotenv()
 
@@ -23,7 +23,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("mohamed")
 
-COGS = ("cogs.sondaggi_raduno", "cogs.canali_moto")
+COGS = ("cogs.sondaggi_raduno", "cogs.canali_moto", "cogs.ruoli")
 
 
 class AlberoComandi(app_commands.CommandTree):
@@ -60,10 +60,13 @@ class MohamedBot(commands.Bot):
             await self.load_extension(ext)
             log.info("Cog caricato: %s", ext)
 
-        # View persistente: i pulsanti di voto funzionano anche dopo un riavvio.
+        # View persistenti: menu e pulsanti funzionano anche dopo un riavvio.
+        from cogs.ruoli import CandidaturaButton, PannelloRuoliView
         from cogs.sondaggi_raduno import SondaggioRadunoView
 
         self.add_view(SondaggioRadunoView())
+        self.add_view(PannelloRuoliView())
+        self.add_dynamic_items(CandidaturaButton)  # custom_id variabile: mprs_cand_approva:<utente>:<ruolo>
 
         guild = discord.Object(id=config.GUILD_ID)
         self.tree.copy_global_to(guild=guild)
@@ -92,18 +95,12 @@ class MohamedBot(commands.Bot):
             esito = f"❌ Uscita fallita: {exc}"
         log.warning("Server non autorizzato %s (%s), %s: %s", guild.name, guild.id, motivo, esito)
 
-        canale = self.get_channel(config.CH_LOG)
-        if not isinstance(canale, discord.abc.Messageable):
-            return
         embed = embed_base("🚫 Server non autorizzato", f"Motivo: {motivo}.", config.COLORE_ERRORE)
         embed.add_field(name="Server", value=f"{guild.name} (`{guild.id}`)", inline=False)
         embed.add_field(name="Proprietario", value=f"`{guild.owner_id}`")
         embed.add_field(name="Membri", value=str(guild.member_count or "?"))
         embed.add_field(name="Esito", value=esito[:1024], inline=False)
-        try:
-            await canale.send(embed=embed)
-        except discord.HTTPException as exc:
-            log.warning("Avviso non inviato nel canale log: %s", exc)
+        await invia_log(self, embed)
 
 
 # ---------------------------------------------------------------- web server (Render)

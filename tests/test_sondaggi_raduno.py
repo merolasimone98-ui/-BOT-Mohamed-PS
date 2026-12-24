@@ -54,8 +54,12 @@ class CanaleFinto(discord.abc.Messageable):
         msg.embeds = [embed] if embed else []
         msg.edit, msg.delete, msg.pin = AsyncMock(), AsyncMock(), AsyncMock()
         self._allega(msg, file)
+        msg.components = self._componenti(view)
+        msg.fetch = AsyncMock(return_value=msg)
 
         async def edit(**kw):
+            if "view" in kw:
+                msg.components = self._componenti(kw["view"])
             if kw.get("attachments"):
                 self._allega(msg, kw["attachments"][0])
 
@@ -70,6 +74,17 @@ class CanaleFinto(discord.abc.Messageable):
         if file is not None:
             dati = file.fp.read()
             msg.attachments = [SimpleNamespace(filename=file.filename, read=AsyncMock(return_value=dati))]
+
+    @staticmethod
+    def _componenti(view):
+        if view is None:
+            return []
+        return [SimpleNamespace(children=[SimpleNamespace(custom_id=c.custom_id) for c in view.children])]
+
+    async def fetch_message(self, mid):
+        if mid not in self.messaggi:
+            raise errore(discord.NotFound, 404)
+        return self.messaggi[mid]
 
     def get_partial_message(self, mid):
         return self.messaggi[mid]
@@ -455,9 +470,11 @@ class TestAvvio(unittest.IsolatedAsyncioTestCase):
         with patch.object(sr.SondaggiRaduno, "cog_load", AsyncMock()):
             await bot.setup_hook()
         self.assertIsNotNone(bot.get_cog("SondaggiRaduno"))
-        self.assertIn("SondaggioRadunoView", [type(v).__name__ for v in bot.persistent_views])
+        self.assertEqual(
+            {type(v).__name__ for v in bot.persistent_views}, {"SondaggioRadunoView", "PannelloRuoliView"}
+        )
         comandi = bot.tree.get_commands(guild=discord.Object(id=config.GUILD_ID))
-        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto"})
+        self.assertEqual({c.name for c in comandi}, {"sondaggio-raduno", "invia-embed-moto", "pannello_ruoli"})
         await bot.close()
 
     async def test_web_server(self):

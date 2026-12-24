@@ -6,7 +6,11 @@ Funziona solo nel server `GUILD_CONSENTITO_ID` di `config.py`: esce da solo da t
 
 ## Comandi
 
-Li può usare chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO` e chi è amministratore del server.
+Gli amministratori del server possono usarli tutti.
+
+`/pannello_ruoli` (alto staff) pubblica o aggiorna il pannello nel canale ruoli: un menu per candidarsi ai ruoli del club e un pulsante per prendere o togliere il ruolo raduni. Le candidature arrivano nel canale di coordinamento staff, dove l'alto staff le approva o rifiuta.
+
+I due comandi seguenti sono per chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO`.
 
 `/invia-embed-moto` pubblica le schede fisse in "le vostre moto" e "officina-e-assetto". Se ci sono già, le aggiorna.
 
@@ -18,7 +22,9 @@ Li può usare chi ha il ruolo `RUOLO_SONDAGGIO_RADUNO` e chi è amministratore d
 2. Invita il bot con gli scope `bot` e `applications.commands`.
 3. Permessi del bot:
    - canali sondaggi e raduni: Vedere il canale, Inviare messaggi, Incorporare link
-   - "le vostre moto" e "officina-e-assetto": Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia, Fissare messaggi
+   - canale ruoli, "le vostre moto" e "officina-e-assetto": Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia, Fissare messaggi
+   - canale coordinamento staff: Vedere il canale, Inviare messaggi, Incorporare link, Leggere la cronologia
+   - in tutto il server: Gestisci ruoli, con il ruolo del bot **sopra** quelli che deve assegnare
    - canale log: Vedere il canale, Inviare messaggi, Allegare file, Leggere la cronologia, Fissare messaggi
 
 ## Avvio in locale

@@ -12,9 +12,42 @@ CH_RADUNI_DATE = 1581800652990841064
 CH_LOG = 1581812934160416899
 CH_LE_VOSTRE_MOTO = 1581812157614391450
 CH_OFFICINA_ASSETTO = 1581812343606616074
+CH_PANNELLO_RUOLI = 1581811735181009017
+CH_COORD_STAFF = 1581812865793531941  # qui arrivano le candidature
 
-# RUOLO che può usare i comandi del bot (gli amministratori possono sempre)
+# RUOLO che può usare /sondaggio-raduno e /invia-embed-moto (gli amministratori possono sempre)
 RUOLO_SONDAGGIO_RADUNO = 1585673423441363126
+
+# Ruolo libero per chi vuole partecipare ai raduni (pulsante nel pannello ruoli)
+RUOLO_PARTECIPANTI_RADUNI = 1585677023601365002
+
+# RUOLI del club, in ordine gerarchico
+RUOLI = {
+    "presidente": 1581809468004634704,
+    "vicepresidente": 1581809501818855504,
+    "direttore_evento": 1581809235598123018,
+    "sergeant_at_arms": 1581809429274304717,
+    "road_captain": 1581808604368076860,
+    "capo_colonna": 1581808235336310908,
+    "scopa": 1581809074100510910,
+    "staffetta": 1581808998120955915,
+    "primo_soccorso": 1581809160872271923,
+    "meccanico": 1581809103561302087,
+    "tesoriere": 1581809595440169014,
+    "segreteria": 1581809273422352565,
+    "parcheggio": 1581809319337525338,
+    "ristoro": 1581809348852711434,
+    "fotografo": 1581809364547932241,
+}
+
+# Alto staff: pubblica il pannello ruoli e valuta le candidature
+RUOLI_ALTO_STAFF = [
+    RUOLI["presidente"],
+    RUOLI["vicepresidente"],
+    RUOLI["direttore_evento"],
+    RUOLI["sergeant_at_arms"],
+]
+RUOLI_TUTTO_STAFF = list(RUOLI.values())
 
 # SONDAGGIO RADUNO
 DURATA_SONDAGGIO = 24 * 60 * 60  # secondi
